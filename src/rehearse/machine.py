@@ -198,8 +198,12 @@ class Guest:
             self.uc.hook_add(UC_HOOK_BLOCK, self.cpu.on_block)
         for name in ("<thread-return>", "<callback-return>"):
             self._trap(name)
-        self._link()
-        self.cpu.freeze(self)
+        try:
+            self._link()
+            self.cpu.freeze(self)
+        except (GuestFault, UcError) as e:
+            raise LoadError(f"{images[0].path}: cannot be linked, the file looks damaged "
+                            f"({e})") from e
 
     def _adopt(self, cpu: "Cpu") -> None:
         """Take over a pooled CPU whose memory looks as it did after linking."""

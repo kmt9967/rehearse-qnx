@@ -423,15 +423,18 @@ def explore(sc: Scenario, runs: int = 500, seconds: float = 60.0, seed: int = 1,
     # 2. systematic search with a growing preemption bound, half the budget
     half = runs // 2
     finished: dict[int, bool] = {}
-    for bound in range(0, 3):
+    for bound in (0, 1, 2, None):
         for n in sc.cpus:
-            if stop or finished.get(n) or (bound and rep.exhausted_bound.get(n, -1) < bound - 1):
+            need = 2 if bound is None else bound - 1
+            if stop or finished.get(n) or (need >= 0 and rep.exhausted_bound.get(n, -1) < need):
                 continue
-            limit = min(runs, rep.runs + max(half // (3 * len(sc.cpus)), 10))
+            limit = min(runs, rep.runs + max(half // (4 * len(sc.cpus)), 10))
             done, whole = systematic(
                 sc, n, bound, on_run, lambda cap=limit: budget() and rep.runs < cap)
             stop = bool(rep.unsupported) or (rep.failure is not None and not keep_going)
-            if done:
+            if done and bound is None:
+                finished[n] = True
+            elif done:
                 rep.exhausted_bound[n] = bound
                 finished[n] = whole
     rep.complete = bool(finished) and all(finished.get(n) for n in sc.cpus)

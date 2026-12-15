@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Optional
 
-from elftools.common.exceptions import ELFError
 from elftools.elf.elffile import ELFFile
 from elftools.elf.relocation import RelocationSection
 
@@ -116,12 +115,22 @@ def _absolute(*parts: str) -> list[str]:
     return out
 
 
+MAX_IMAGE = 1 << 30  # bytes of one segment; larger means a damaged header
+
+
 @lru_cache(maxsize=32)
 def _debug_info(path: str, _sha: str) -> tuple[list, list]:
     """From DWARF: sorted (address, file, line), where line 0 marks the end of a
     sequence, and (low, high, file, line) of every inlined call."""
     out: list[tuple[int, str, int]] = []
     calls: list[tuple[int, int, str, int]] = []
+    try:
+        return _read_dwarf(path, out, calls)
+    except Exception:  # damaged or unknown debug data only costs us line numbers
+        return sorted(out), calls
+
+
+def _read_dwarf(path: str, out: list, calls: list) -> tuple[list, list]:
     with open(path, "rb") as fh:
         elf = ELFFile(fh)
         if not elf.has_dwarf_info():
@@ -204,8 +213,10 @@ def _load_cached(path: str, _mtime: int, _size: int) -> Image:
             raise LoadError(f"{path} is not an ELF file")
         try:
             return _parse(path, raw, ELFFile(fh))
-        except ELFError as e:
-            raise LoadError(f"{path}: malformed ELF ({e})") from e
+        except LoadError:
+            raise
+        except Exception as e:  # pyelftools trusts sizes and offsets in the file
+            raise LoadError(f"{path}: malformed ELF ({type(e).__name__}: {e})") from e
 
 
 def _parse(path: str, raw: bytes, elf: ELFFile) -> Image:
@@ -219,6 +230,9 @@ def _parse(path: str, raw: bytes, elf: ELFFile) -> Image:
     for s in elf.iter_segments():
         t = s["p_type"]
         if t == "PT_LOAD":
+            if s["p_offset"] + s["p_filesz"] > len(raw) or s["p_memsz"] > MAX_IMAGE or (
+                    s["p_vaddr"] > 1 << 47) or s["p_filesz"] > s["p_memsz"]:
+                raise LoadError(f"{path}: malformed ELF (segment outside the file)")
             segments.append(Segment(s["p_vaddr"], s["p_memsz"], s.data(), s["p_flags"]))
         elif t == "PT_INTERP":
             interp = s.get_interp_name()

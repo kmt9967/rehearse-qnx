@@ -93,7 +93,9 @@ def compile_c(sources: Sequence[str], out: str, arch: str = "x86_64",
         "-isystem", str(SDK / "include"), "-U__linux__", "-U__linux", "-Ulinux", "-U__gnu_linux__",
         "-D__QNX__=800", "-D__QNXNTO__=1", "-D_QNX_SOURCE=1",
         "-g", "-O1", "-fno-omit-frame-pointer", "-fno-sanitize=all", "-fno-stack-protector",
-        "-fno-builtin", "-fPIE", "-Wall", *flags,
+        "-fno-builtin", "-fPIE", "-Wall",
+        "-UNDEBUG",  # zig defines NDEBUG when optimising, which would drop every assert()
+        *flags,
         str(SDK / "crt0.S"), *sources, str(_stub_libc(arch)),
         "-nostdlib", "-pie", "-Wl,-dynamic-linker,/usr/lib/ldqnx-64.so.2",
         "-o", out], "compilation")

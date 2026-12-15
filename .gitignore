@@ -12,3 +12,4 @@ dist/
 *.o
 /out/
 /rehearse-report*
+/tests/qnx-packages/
