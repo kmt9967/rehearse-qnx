@@ -1,6 +1,7 @@
 """What each finding means, why QNX behaves that way, and how to fix it."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 _B = "https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino."
@@ -147,6 +148,12 @@ def headline(out) -> str:
         what = {"REPLY": "a reply that never comes", "SEND": "a server that never receives"}
         return f"{_names([s['name']])} waits for {what.get(s['state'], s['on'])}"
     if out.errors:
-        return out.errors[0]["text"]
+        e = out.errors[0]
+        if e["rule"] == "priority-inversion":  # the full sentence has every number in it
+            who = re.findall(r"(\S+) \(priority \d+\)", e["text"])
+            if len(who) == 3:
+                a, b, c = (_names([w]) for w in who)
+                return f"{a} waited for {b} while {c} had the CPU"
+        return e["text"]
     s = next((s for s in out.stuck if s["state"] != "JOIN"), out.stuck[0])
     return f"{_names([s['name']])} waits on {s['on'] or s['state']} and nothing can wake it"

@@ -93,6 +93,8 @@ def main() -> None:
     keep = ("steps", "arcs", "threads")
     data = json.dumps([{k: r[k] for k in keep} for r in runs], separators=(",", ":"))
     page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    if not a.mutants:
+        page = re.sub(r'<tr><td class="n">/\*N_MUT.*?</tr>', "", page, flags=re.S)
     for mark, value in (("/*RUNS*/null", data), ("/*N_ZSTD*/", a.zstd), ("/*N_DIFF*/", a.diff),
                         ("/*N_MUT*/", a.mutants)):
         page = page.replace(mark, value)

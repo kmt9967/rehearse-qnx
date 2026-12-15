@@ -150,7 +150,7 @@ if (D.stuck.length) {
           s.on ? [" on ", $("code", {}, s.on)] : "",
           s.by ? [", needs ", $("b", {class: "m"}, short(s.by))] : "",
           s.call ? [$("br"), "in ", $("code", {}, s.call + "()"), " at ", $("code", {}, place(s)),
-            s.via && s.via.length ? [", called from ", $("code", {}, place(s.via[0]))] : ""] : "",
+            ...(s.via && s.via.length ? [", called from ", $("code", {}, place(s.via[0]))] : [])] : "",
           s.holds.length ? [$("br"), "holding ", $("code", {}, s.holds.join(", "))] : ""),
         source(s.source, s.hit));
     }))));
@@ -276,7 +276,7 @@ app.append($("div", {class: "two"},
   $("section", {}, $("h2", {}, "How it was found"),
     S && $("dl", {}, $("dt", {}, "Schedules tried"), $("dd", {}, S.runs + (S.complete ? " (all there are)" : "")),
       D.failed ? [$("dt", {}, "Found by"), $("dd", {}, `${S.foundBy}, run ${S.foundAt}`),
-        $("dt", {}, "Shrunk"), $("dd", {}, `from ${S.before} to ${D.switches} deviations in ${S.shrink} runs`)] : null,
+        $("dt", {}, "Shrunk"), $("dd", {}, S.before > D.switches ? `from ${S.before} to ${D.switches} deviations` : "could not be made simpler")] : null,
       bounds ? [$("dt", {}, "Fully covered"), $("dd", {}, bounds)] : null,
       S.limits ? [$("dt", {}, "Cut short"), $("dd", {}, `${S.limits} runs reached the step limit`)] : null),
     D.replay && [$("p", {}, "Repeat this exact schedule:"), $("pre", {}, "rehearse replay " + D.replay)],

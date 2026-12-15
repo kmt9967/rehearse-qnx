@@ -26,9 +26,9 @@
 <span class="r">DEADLOCK</span>  map and navigation wait for each other
 
   <span class="r">&gt;</span> map/main         <span class="y">SEND</span>-blocked on navigation:ch1
-      in MsgSend()  <span class="c">vehicle.h:21</span>, called from <span class="c">map.c:25</span>
+      in MsgSend()  from <span class="c">map.c:25</span>
   <span class="r">&gt;</span> navigation/main  <span class="y">SEND</span>-blocked on map:ch1
-      in MsgSend()  <span class="c">vehicle.h:21</span>, called from <span class="c">navigation.c:12</span>
+      in MsgSend()  from <span class="c">navigation.c:12</span>
 
   Schedule: 1 deviation from the ordinary one
     step 6: display/main gets to name_open()

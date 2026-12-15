@@ -51,6 +51,7 @@ footer{border-top:1px solid var(--rule);padding:24px 0 48px;color:var(--soft);fo
 .lab h1{font-size:clamp(32px,4.6vw,54px);max-width:18ch;margin-top:10px}
 .lab h2{margin-top:52px;padding-top:26px;border-top:2px solid var(--ink)}
 .lab blockquote{margin:20px 0;padding:14px 20px 2px;background:var(--sheet);border:1px solid var(--rule);border-radius:4px}
+.lab code{overflow-wrap:anywhere} .lab pre code{overflow-wrap:normal}
 .lab li{margin-bottom:6px;max-width:64ch}
-@media (max-width:860px){.lab{grid-template-columns:1fr;gap:10px}.lab aside{position:static;columns:2}}
+@media (max-width:860px){.lab{grid-template-columns:minmax(0,1fr);gap:10px}.lab aside{position:static;columns:2}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

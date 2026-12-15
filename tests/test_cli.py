@@ -156,3 +156,29 @@ def test_demo(capsys, tmp_path):
 
 def test_packaged_demo_is_the_first_example():
     assert (ROOT / "src/rehearse/demo/motor.c").read_bytes() == MOTOR.read_bytes()
+
+
+def test_report_page_renders_in_a_browser(tmp_path, cc):
+    """Run the page's script in Chrome, when there is one, and read what a person would read."""
+    pw = pytest.importorskip("playwright.sync_api")
+    from rehearse import report
+    from rehearse.explore import Program, Scenario, explore
+    folder = ROOT / "examples" / "02_two_processes"
+    sc = Scenario([Program(cc(folder / f"{n}.c"), name=n) for n in ("map", "navigation", "display")])
+    rep = explore(sc)
+    page_file = tmp_path / "r.html"
+    report.write_report(str(page_file), sc, rep.failure, rep, None)
+    with pw.sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(channel="chrome")
+        except pw.Error:
+            pytest.skip("Chrome is not installed")
+        page = browser.new_page()
+        errors = []
+        page.on("pageerror", errors.append)
+        page.goto(page_file.as_uri())
+        text = page.inner_text("body")
+        browser.close()
+    assert not errors
+    assert "called from map.c:25" in text and "called from navigation.c:12" in text
+    assert "[object" not in text and "undefined" not in text and "NaN" not in text
