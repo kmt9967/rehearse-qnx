@@ -92,28 +92,57 @@ class Image:
         return name if off == start else f"{name}+{off - start:#x}"
 
     def line_at(self, off: int) -> Optional[tuple[str, int]]:
-        table = _line_table(self.path, self.sha256)
+        table, _ = _debug_info(self.path, self.sha256)
         i = bisect.bisect_right(table, (off, "\U0010ffff", 1 << 30)) - 1
         if i < 0 or table[i][2] == 0:
             return None
         return table[i][1], table[i][2]
 
+    def inlined_at(self, off: int) -> list[tuple[str, int]]:
+        """Call sites of the inlined functions that cover ``off``, innermost first."""
+        _, calls = _debug_info(self.path, self.sha256)
+        hit = sorted((hi - lo, file, line) for lo, hi, file, line in calls if lo <= off < hi)
+        return [(file, line) for _, file, line in hit]
+
+
+def _absolute(*parts: str) -> list[str]:
+    """Join path parts, dropping whatever an absolute part makes irrelevant."""
+    out: list[str] = []
+    for p in parts:
+        if p.startswith(("/", "\\")) or p[1:2] == ":":
+            out = []
+        if p:
+            out.append(p.rstrip("/\\") or "/")
+    return out
+
 
 @lru_cache(maxsize=32)
-def _line_table(path: str, _sha: str) -> list[tuple[int, str, int]]:
-    """Sorted (address, file, line); line 0 marks the end of a sequence."""
+def _debug_info(path: str, _sha: str) -> tuple[list, list]:
+    """From DWARF: sorted (address, file, line), where line 0 marks the end of a
+    sequence, and (low, high, file, line) of every inlined call."""
     out: list[tuple[int, str, int]] = []
+    calls: list[tuple[int, int, str, int]] = []
     with open(path, "rb") as fh:
         elf = ELFFile(fh)
         if not elf.has_dwarf_info():
-            return out
+            return out, calls
         dw = elf.get_dwarf_info()
         for cu in dw.iter_CUs():
             lp = dw.line_program_for_CU(cu)
             if lp is None:
                 continue
             files = lp["file_entry"]
-            base = 0 if lp["version"] >= 5 else 1
+            dirs = [d if isinstance(d, bytes) else d.dir_name for d in lp["include_directory"]]
+            v5 = lp["version"] >= 5
+            base = 0 if v5 else 1
+            comp = cu.get_top_DIE().attributes.get("DW_AT_comp_dir")
+            root = comp.value.decode(errors="replace") if comp else ""
+            names = []
+            for f in files:
+                i = f.dir_index if v5 else f.dir_index - 1
+                d = dirs[i].decode(errors="replace") if 0 <= i < len(dirs) else ""
+                names.append("/".join(
+                    x for x in _absolute(root, d, f.name.decode(errors="replace"))))
             for e in lp.get_entries():
                 st = e.state
                 if st is None:
@@ -123,8 +152,34 @@ def _line_table(path: str, _sha: str) -> list[tuple[int, str, int]]:
                     continue
                 idx = st.file - base
                 if 0 <= idx < len(files):
-                    out.append((st.address, files[idx].name.decode(errors="replace"), st.line))
+                    out.append((st.address, names[idx], st.line))
+            for die in cu.iter_DIEs():
+                at = die.attributes
+                if die.tag == "DW_TAG_inlined_subroutine" and "DW_AT_call_line" in at:
+                    idx = at["DW_AT_call_file"].value - base if "DW_AT_call_file" in at else -1
+                    if 0 <= idx < len(names):
+                        calls += [(lo, hi, names[idx], at["DW_AT_call_line"].value)
+                                  for lo, hi in _ranges(dw, cu, die)]
     out.sort()
+    return out, calls
+
+
+def _ranges(dw, cu, die) -> list[tuple[int, int]]:
+    at = die.attributes
+    if "DW_AT_low_pc" in at and "DW_AT_high_pc" in at:
+        lo, hi = at["DW_AT_low_pc"].value, at["DW_AT_high_pc"]
+        return [(lo, hi.value if hi.form == "DW_FORM_addr" else lo + hi.value)]
+    if "DW_AT_ranges" not in at or dw.range_lists() is None:
+        return []
+    top = cu.get_top_DIE().attributes.get("DW_AT_low_pc")
+    base = top.value if top else 0
+    out = []
+    for e in dw.range_lists().get_range_list_at_offset(at["DW_AT_ranges"].value, cu):
+        if type(e).__name__ == "BaseAddressEntry":
+            base = e.base_address
+        else:
+            add = 0 if getattr(e, "is_absolute", False) else base
+            out.append((e.begin_offset + add, e.end_offset + add))
     return out
 
 

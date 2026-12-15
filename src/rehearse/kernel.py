@@ -276,6 +276,8 @@ class Kernel:
 
     def log(self, thread: Optional[Thread], kind: str, text: str, **data: Any) -> None:
         if self.trace:
+            if thread:
+                data["key"] = f"{thread.proc.pid}.{thread.tid}"
             self.events.append(
                 Event(self.now, thread.label if thread else "kernel", kind, text, data))
 
@@ -724,6 +726,10 @@ class Kernel:
         if ch.destroyed:
             return
         p.seq = self.seq()
+        cur = self.current
+        sender = f"{cur.proc.pid}.{cur.tid}" if cur and cur.label == p.origin else ""
+        self.log(None, "pulse", f"pulse code {p.code} from {p.origin or 'kernel'} "
+                 f"queued on {ch.label}", seq=p.seq, sender=sender)
         if ch.receivers:
             r = ch.receivers.pop()
             ch.served_by.add(r)

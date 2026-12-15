@@ -24,6 +24,7 @@ def bits64(x: float) -> int:
 class X86:
     name, arch, mode = "x86_64", UC_ARCH_X86, UC_MODE_64
     PC, SP, RET = X.UC_X86_REG_RIP, X.UC_X86_REG_RSP, X.UC_X86_REG_RAX
+    FRAME = X.UC_X86_REG_RBP
     GP = [X.UC_X86_REG_RDI, X.UC_X86_REG_RSI, X.UC_X86_REG_RDX,
           X.UC_X86_REG_RCX, X.UC_X86_REG_R8, X.UC_X86_REG_R9]
     FP = [getattr(X, f"UC_X86_REG_XMM{i}") for i in range(8)]
@@ -76,6 +77,7 @@ class X86:
 class Arm64:
     name, arch, mode = "aarch64", UC_ARCH_ARM64, UC_MODE_ARM
     PC, SP, RET, LR = A.UC_ARM64_REG_PC, A.UC_ARM64_REG_SP, A.UC_ARM64_REG_X0, A.UC_ARM64_REG_LR
+    FRAME = A.UC_ARM64_REG_X29
     GP = [getattr(A, f"UC_ARM64_REG_X{i}") for i in range(8)]
     FP = [getattr(A, f"UC_ARM64_REG_D{i}") for i in range(8)]
     SAVED = [getattr(A, f"UC_ARM64_REG_X{i}") for i in range(19, 30)] + [

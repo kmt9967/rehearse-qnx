@@ -12,6 +12,7 @@ import copy
 import ctypes
 import inspect
 import mmap
+import re
 import os
 import struct
 from dataclasses import dataclass, field
@@ -396,9 +397,18 @@ class Guest:
             if b <= addr < b + img.span:
                 off = addr - b
                 line = img.line_at(max(off - 1, 0))
-                return dict(addr=hex(off), symbol=img.symbol_at(off),
-                            file=line[0] if line else "", line=line[1] if line else 0)
-        return dict(addr=hex(addr), symbol=hex(addr), file="", line=0)
+                path, n = line or ("", 0)
+                return dict(addr=hex(off), symbol=img.symbol_at(off), path=path,
+                            file=re.split(r"[/\\]", path)[-1], line=n)
+        return dict(addr=hex(addr), symbol=hex(addr), path="", file="", line=0)
+
+    def inlined(self, addr: int) -> list[dict]:
+        for b, img in reversed(self.bases):
+            if b <= addr < b + img.span:
+                sym = img.symbol_at(addr - b)
+                return [dict(path=p, file=re.split(r"[/\\]", p)[-1], line=n, symbol=sym)
+                        for p, n in img.inlined_at(addr - b - 1)]
+        return []
 
     def name_of(self, addr: int, kind: str = "") -> str:
         """Human name for a guest object: its global variable, or an address."""
@@ -731,4 +741,25 @@ class Machine:
             return None
         w = t.proc.ctx.where(frame.ret)
         w["call"] = frame.api.name
+        w["via"] = self._callers(t) if len(c.frames) < 2 else []
         return w
+
+    def _callers(self, t: K.Thread, limit: int = 4) -> list[dict]:
+        """Call sites above the current function, if it keeps frame pointers."""
+        g: Guest = t.proc.ctx
+        regs = g.uc if g.active is t else t.ctx.regs
+        out = g.inlined(t.ctx.frames[0].ret if t.ctx.frames else t.ctx.pending.ret)
+        if regs is None:
+            return out
+        lo, hi = t.ctx.stack
+        fp = regs.reg_read(g.abi.FRAME)
+        while lo <= fp <= hi - 16 and fp % 8 == 0 and len(out) < limit:
+            up, ret = g.u64(fp), g.u64(fp + 8)
+            w = g.where(ret)
+            if not w["file"] or w["symbol"].startswith("_start"):
+                break
+            out += [w, *g.inlined(ret)]
+            if up <= fp:
+                break
+            fp = up
+        return out

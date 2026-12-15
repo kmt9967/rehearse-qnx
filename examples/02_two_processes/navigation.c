@@ -1,4 +1,4 @@
-/* Navigation service: knows the position, asks the map service for tiles. */
+/* Navigation service: knows the position, gets its tiles from the map service. */
 #include "vehicle.h"
 
 int main(void)
@@ -11,13 +11,12 @@ int main(void)
     }
     int tiles = ask(map, MSG_ROUTE, 42);
     printf("navigation: %d tiles loaded\n", tiles);
-#ifndef FIXED
-    recv_t r;
-    rcvid_t rcvid;
-    while ((rcvid = MsgReceive(self->chid, &r, sizeof r, NULL)) == 0)
-        ;
-    msg_t here = { MSG_POSITION, 42 };
-    MsgReply(rcvid, EOK, &here, sizeof here);
-#endif
-    return EXIT_SUCCESS;
+    for (;;) {
+        recv_t r;
+        rcvid_t rcvid = MsgReceive(self->chid, &r, sizeof r, NULL);
+        if (rcvid == 0)
+            continue;
+        msg_t here = { MSG_POSITION, 42 };
+        MsgReply(rcvid, EOK, &here, sizeof here);
+    }
 }

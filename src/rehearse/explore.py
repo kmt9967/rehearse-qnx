@@ -56,7 +56,8 @@ class Step:
     options: list[str]
     choice: int
     events: tuple[int, int]
-    preempts: bool = False
+    key: str = ""  # pid.tid, stable when a thread is renamed
+    states: list[list] = field(default_factory=list)  # every thread after the step
 
 
 @dataclass
@@ -174,7 +175,8 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
     schedule: dict[int, int] = {}
     decisions: list[tuple[int, bool]] = []
     steps: list[Step] = []
-    last: Optional[K.Thread] = None
+    last: Optional[K.Thread] = None  # ran most recently
+    front: Optional[K.Thread] = None  # made the most recent visible call
     slices = 0
     kind, detail = "", ""
     stuck: list[K.Thread] = []
@@ -208,17 +210,16 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
         # was just woken, or is computing) commutes with everything else, so no
         # schedule is lost by letting it run up to its next visible call at once.
         local = [t for t in cand if t.ctx.pending is None]
-        yielded = last is not None and last.yielded
         if local and slices < 20:
             t = last if last in local else local[0]
             choice, options = 0, [t]
             slices = slices + 1 if t is last and t.ctx.computing else 0
         else:
             options = list(cand)
-            cont = last in options and not yielded and slices < 20
-            if last in options:
-                options.remove(last)
-                options.insert(0 if cont else len(options), last)
+            cont = front in options and not front.yielded and slices < 20
+            if front in options:
+                options.remove(front)
+                options.insert(0 if cont else len(options), front)
             slices = 0
             if sc.jitter and k.next_deadline() is not None:
                 options.append(TICK)
@@ -230,11 +231,12 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
                 if choice:
                     schedule[n] = choice
             t = options[choice]
+            if front is not None:
+                front.yielded = False
+            front = t if t is not TICK else front
         if t is TICK:
             k.now = max(k.now, k.next_deadline())
             continue
-        if last is not None:
-            last.yielded = False
         ev0, t0 = len(k.events), max(t.vt, k.now) if ncpu == 1 else t.vt
         if trace:
             where = m.location(t) or {}
@@ -242,7 +244,9 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
         if trace:
             steps.append(Step(len(steps), t.label, where.get("call", "run"), where, t0,
                               max(t.vt, t0), t.eff_prio, [o.label for o in options], choice,
-                              (ev0, len(k.events)), choice > 0 and last in options))
+                              (ev0, len(k.events)), f"{t.proc.pid}.{t.tid}",
+                              [[f"{x.proc.pid}.{x.tid}", x.state, k.describe_wait(x), x.eff_prio]
+                               for p in k.processes.values() for x in p.threads]))
         last = t
         if t.alive and not t.runnable:
             stuck = k.deadlocked()

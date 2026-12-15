@@ -22,14 +22,20 @@ typedef struct { uint16_t type; int32_t value; } msg_t;
 static int chid;
 static volatile unsigned sink;
 
-static void spin(unsigned n) { while (n--) sink += n; }
+static void spin(unsigned n)
+{
+    while (n--) {
+        sink += n; sink ^= n << 3; sink += n >> 5; sink ^= n << 7;
+        sink += n; sink ^= n << 3; sink += n >> 5; sink ^= n << 7;
+    }
+}
 
 static void *sensor(void *arg)
 {
     union { struct _pulse pulse; msg_t msg; } r;
     for (int i = 0; i < 3; i++) {
         rcvid_t rcvid = MsgReceive(chid, &r, sizeof r, NULL);
-        spin(20000);                                   /* filter the sample */
+        spin(4000);                                    /* filter the sample */
         msg_t speed = { 1, 88 };
         MsgReply(rcvid, EOK, &speed, sizeof speed);
     }
@@ -40,7 +46,7 @@ static void *logger(void *arg)
 {
     struct timespec t = { 0, 2000000 };
     nanosleep(&t, NULL);
-    spin(3000000);                                     /* compress a log file */
+    spin(150000);                                      /* compress a log file */
     return NULL;
 }
 
