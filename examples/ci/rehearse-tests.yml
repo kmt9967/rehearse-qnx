@@ -1,0 +1,32 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.10" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.12" }
+          - { os: macos-latest, python: "3.12" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests scripts
+      - name: Fetch QNX-built open-source packages from repo.oss.qnx.com
+        run: python scripts/fetch_qnx_packages.py
+      - run: pytest -n auto -q
+      - name: The installed command works
+        run: rehearse demo
+      - uses: actions/upload-artifact@v4
+        if: matrix.python == '3.13'
+        with: { name: demo-report, path: rehearse-demo }

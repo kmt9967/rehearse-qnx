@@ -357,7 +357,10 @@ def cmd_explore(a, tm: Term) -> int:
         names = ", ".join(p.name or Path(p.path).stem for p in sc.programs)
         tm.p(tm.dim(f"rehearse {__version__}: {names} on a model of the QNX 8.0 kernel, "
                     f"{' and '.join(_cpu(n) for n in sc.cpus)}"))
-    rep = explore(sc, a.runs, a.seconds, a.seed, a.keep_going, not a.no_shrink, progress)
+    runs = a.runs or (1_000_000 if a.exhaustive else 2000)
+    seconds = a.seconds or (600 if a.exhaustive else 60)
+    rep = explore(sc, runs, seconds, a.seed, a.keep_going, not a.no_shrink, progress,
+                  a.exhaustive)
     if live:
         print("\r\x1b[K", end="", file=sys.stderr)
     show_report(tm, rep)
@@ -479,11 +482,7 @@ def cmd_explain(a, tm: Term) -> int:
 
 def cmd_demo(a, tm: Term) -> int:
     from .build import compile_c
-    here = Path(__file__).parent
-    src = next((p for p in (here / "examples", here.parents[1] / "examples") if p.is_dir()), None)
-    if src is None:
-        raise Usage("the examples are not part of this installation")
-    src = src / "01_callback_deadlock" / "motor.c"
+    src = Path(__file__).with_name("demo") / "motor.c"
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
     exe, rep = str(out / "motor"), str(out / "report.html")
@@ -525,8 +524,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("explore", help="search for a schedule that fails")
     common(p)
     p.add_argument("--scenario", metavar="FILE.toml", help="programs and settings from a file")
-    p.add_argument("--runs", type=int, default=2000, help="schedules to try (default 2000)")
-    p.add_argument("--seconds", type=float, default=60, help="time limit (default 60)")
+    p.add_argument("--runs", type=int, help="schedules to try (default 2000)")
+    p.add_argument("--seconds", type=float, help="time limit (default 60, exhaustive 600)")
+    p.add_argument("--exhaustive", action="store_true",
+                   help="try every schedule; practical for small systems")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--jitter", action="store_true",
                    help="let timeouts and sleeps expire while threads are still busy")

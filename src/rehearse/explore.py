@@ -382,7 +382,10 @@ def systematic(sc: Scenario, ncpu: int, bound: Optional[int], on_run, budget: Ca
 
 def explore(sc: Scenario, runs: int = 500, seconds: float = 60.0, seed: int = 1,
             keep_going: bool = False, shrink: bool = True,
-            progress: Optional[Callable[[Report], None]] = None) -> Report:
+            progress: Optional[Callable[[Report], None]] = None,
+            exhaustive: bool = False) -> Report:
+    """Search for a failing schedule.  ``exhaustive`` spends the whole budget on trying
+    every schedule instead of sampling the interesting ones first."""
     rep = Report(sc)
     t0 = time.perf_counter()
     seen: set[tuple] = set()
@@ -429,12 +432,13 @@ def explore(sc: Scenario, runs: int = 500, seconds: float = 60.0, seed: int = 1,
     # 2. systematic search with a growing preemption bound, half the budget
     half = runs // 2
     finished: dict[int, bool] = {}
-    for bound in (0, 1, 2, None):
+    for bound in (None,) if exhaustive else (0, 1, 2, None):
         for n in sc.cpus:
-            need = 2 if bound is None else bound - 1
+            need = -1 if exhaustive else 2 if bound is None else bound - 1
             if stop or finished.get(n) or (need >= 0 and rep.exhausted_bound.get(n, -1) < need):
                 continue
-            limit = min(runs, rep.runs + max(half // (4 * len(sc.cpus)), 10))
+            limit = runs if exhaustive else min(
+                runs, rep.runs + max(half // (4 * len(sc.cpus)), 10))
             done, whole = systematic(
                 sc, n, bound, on_run, lambda cap=limit: budget() and rep.runs < cap)
             stop = bool(rep.unsupported) or (rep.failure is not None and not keep_going)

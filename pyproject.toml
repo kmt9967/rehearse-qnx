@@ -39,7 +39,7 @@ version = { attr = "rehearse.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-rehearse = ["report.html", "sdk/crt0.S", "sdk/include/**/*.h"]
+rehearse = ["report.html", "demo/motor.c", "sdk/crt0.S", "sdk/include/**/*.h"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

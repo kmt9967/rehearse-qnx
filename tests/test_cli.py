@@ -152,3 +152,7 @@ def test_github_annotations(capsys, motor, monkeypatch):
 def test_demo(capsys, tmp_path):
     code, out, _ = call(capsys, "demo", "-o", tmp_path / "d")
     assert code == 0 and "DEADLOCK" in out and (tmp_path / "d" / "report.html").is_file()
+
+
+def test_packaged_demo_is_the_first_example():
+    assert (ROOT / "src/rehearse/demo/motor.c").read_bytes() == MOTOR.read_bytes()
