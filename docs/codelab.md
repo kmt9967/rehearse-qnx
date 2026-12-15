@@ -83,9 +83,9 @@ map: redraw around tile 42
 display: redraw requested
 ```
 
-It works. It would work on your target too, again and again: each program starts after the one before
-it is up, like in a start script with `waitfor`, and navigation gets its tiles before the display
-asks for anything. Who would look for a bug here?
+It works, and it works again. Each program starts after the one before it is up, like in a start
+script with `waitfor`, and navigation gets its tiles before the display asks for anything. That is
+the likely order on a target, too. Who would look for a bug here?
 
 ## 4. Try the other orders
 
