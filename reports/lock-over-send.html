@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rehearse report</title>
+<style>
+:root{
+  --paper:#f3f5f4; --sheet:#ffffff; --ink:#15212b; --soft:#57646e; --rule:#d3d9d8; --faint:#e8ecea;
+  --alarm:#c4241c; --alarm-bg:#fdeeec; --good:#1d7a4c;
+  --RUNNING:#15212b; --READY:#9aa6ad; --SEND:#c97a00; --REPLY:#7d4bb8; --RECEIVE:#1f78b4;
+  --MUTEX:#b02a6b; --CONDVAR:#1f8a70; --SEM:#1f8a70; --JOIN:#8a949b; --NANOSLEEP:#8a949b;
+  --BARRIER:#1f8a70; --RWLOCK:#b02a6b; --SIGWAITINFO:#8a949b; --WAITPID:#8a949b;
+  --mono:ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,monospace;
+  --text:"Segoe UI Variable Text","Segoe UI",-apple-system,"Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#10171c; --sheet:#182127; --ink:#e6ecee; --soft:#9fadb4; --rule:#324048; --faint:#222d34;
+  --alarm:#ff7266; --alarm-bg:#35201f; --good:#57c48d;
+  --RUNNING:#e6ecee; --READY:#667680; --SEND:#f0a63a; --REPLY:#b58cf0; --RECEIVE:#62b0e8;
+  --MUTEX:#f07ab0; --CONDVAR:#5fcdb0; --SEM:#5fcdb0; --JOIN:#7f8d95; --NANOSLEEP:#7f8d95;
+  --BARRIER:#5fcdb0; --RWLOCK:#f07ab0; --SIGWAITINFO:#7f8d95; --WAITPID:#7f8d95;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--text)}
+main{max-width:1180px;margin:0 auto;padding:28px 24px 72px}
+h1{font-size:clamp(26px,3.6vw,40px);line-height:1.15;margin:6px 0 10px;font-weight:650;letter-spacing:-.015em;text-wrap:balance}
+h2{font-size:19px;margin:0 0 4px;font-weight:650}
+p{margin:0 0 10px;max-width:72ch}
+.top{display:flex;justify-content:space-between;gap:16px;color:var(--soft);font-size:14px;border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:22px}
+.top b{color:var(--ink)}
+.verdict{color:var(--alarm);font-weight:650}
+.verdict.ok{color:var(--good)}
+.facts{display:flex;flex-wrap:wrap;gap:4px 26px;color:var(--soft);font-size:15px;margin:0 0 30px;padding:0;list-style:none}
+.facts b{color:var(--ink);font-weight:600}
+section{margin:0 0 36px}
+.hint{color:var(--soft);font-size:14.5px}
+.sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:4px}
+code,pre,.m{font-family:var(--mono);font-size:.875em}
+a{color:var(--RECEIVE)}
+button{font:inherit;font-size:14px;background:var(--sheet);color:var(--ink);border:1px solid var(--rule);border-radius:4px;padding:5px 12px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--RECEIVE);outline-offset:2px}
+
+/* who waits for whom */
+.waits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px;margin-top:12px}
+.wait{padding:14px 16px 12px;min-width:0}
+.wait.in{border-color:var(--alarm)}
+.wait h3{margin:0;font:650 16px var(--mono)}
+.wait p{margin:4px 0 8px}
+.st{font-weight:650}
+.src,.scroll{scrollbar-width:thin}
+.src{margin:8px -16px -12px;border-top:1px solid var(--rule);overflow-x:auto;padding:6px 0;line-height:1.55}
+.src div{white-space:pre;padding:0 16px;min-width:max-content}
+.src i{font-style:normal;color:var(--soft);display:inline-block;width:3.2em;user-select:none}
+.src .hit{background:var(--alarm-bg);box-shadow:inset 4px 0 var(--alarm)}
+
+/* the score */
+.player{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.player input{flex:1;min-width:160px;accent-color:var(--alarm)}
+.player output{font:14px var(--mono);color:var(--soft);min-width:11ch;text-align:right}
+.score{display:grid;grid-template-columns:max-content 1fr}
+.names{border-right:1px solid var(--rule)}
+.names div{display:flex;flex-direction:column;justify-content:center;padding:0 14px;font:600 13.5px/1.25 var(--mono);white-space:nowrap}
+.names small{font-weight:400;color:var(--soft)}
+.scroll{overflow-x:auto;min-width:0}
+svg{display:block}
+svg text{font-family:var(--mono)}
+.stave{stroke:var(--faint)}
+.cell{cursor:pointer}
+.cell:hover .head{stroke:var(--alarm);stroke-width:3}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13.5px;color:var(--soft);margin-top:10px}
+.legend i{display:inline-block;width:20px;height:6px;margin-right:6px;vertical-align:middle;border-radius:1px}
+.now{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;margin-top:14px}
+.now>*{padding:14px 16px;min-width:0}
+.now ul{margin:6px 0 0;padding-left:18px}
+.now li{margin:2px 0;font-size:14.5px}
+.flag{color:var(--alarm);font-weight:600}
+table{border-collapse:collapse;width:100%;font:13.5px/1.5 var(--mono)}
+.tbl{overflow-x:auto}
+th{text-align:left;font-weight:600;color:var(--soft);border-bottom:1px solid var(--rule);padding:2px 14px 4px 0}
+td{padding:3px 14px 3px 0;white-space:nowrap}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px}
+pre{margin:8px 0;padding:12px 14px;overflow-x:auto;background:var(--sheet);border:1px solid var(--rule);border-radius:4px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 16px;margin:8px 0;font-size:15px}
+dt{color:var(--soft)} dd{margin:0}
+footer{border-top:1px solid var(--rule);padding-top:14px;color:var(--soft);font-size:14px}
+@media (max-width:720px){main{padding:18px 14px 48px}.now{grid-template-columns:1fr}.names div{padding:0 8px;font-size:12px}}
+@media print{.player{display:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<main id="app"><noscript>This report needs JavaScript to draw the schedule.</noscript></main>
+<script>
+"use strict";
+const D = {"version":"1.0.0","programs":["cache"],"failed":true,"kind":"deadlock","cpus":1,"time":7115,"headline":"main and storage wait for each other","rule":{"id":"deadlock","title":"Deadlock","meaning":"A group of threads wait for each other in a circle. On QNX a circle can mix kernel objects: SEND- and REPLY-blocked clients, mutex owners, joins. No timeout is armed, so nothing in the system will ever break it.","fix":"Give your processes a sending order: clients send to servers, never the other way round. When a server has news for a client, notify it with a pulse (MsgSendPulse, MsgDeliverEvent), which does not block, and let the client ask for the data. Never hold a mutex across MsgSend().","doc":"https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Robust.html"},"threads":[{"key":"4099.1","name":"cache/main","pid":4099,"tid":1,"prio":10,"state":"REPLY","on":"cache:ch1"},{"key":"4099.2","name":"cache/storage","pid":4099,"tid":2,"prio":10,"state":"MUTEX","on":"cache_lock"}],"steps":[{"n":1,"t":70,"thread":"4099.1","name":"cache/main","prio":10,"forced":false,"instead":"","options":["cache/main"],"via":[],"file":"cache.c","line":32,"symbol":"main+0x13","call":"ChannelCreate","effects":[{"who":"cache/main","kind":"channel","text":"ChannelCreate -> 1"}],"states":[["4099.1","READY","",10]]},{"n":2,"t":1077,"thread":"4099.1","name":"cache/main","prio":10,"forced":false,"instead":"","options":["cache/main"],"via":[],"file":"cache.c","line":33,"symbol":"main+0x2c","call":"ConnectAttach","effects":[{"who":"cache/main","kind":"connect","text":"ConnectAttach -> coid 1073741824 on cache:ch1"}],"states":[["4099.1","READY","",10]]},{"n":3,"t":2084,"thread":"4099.1","name":"cache/main","prio":10,"forced":false,"instead":"","options":["cache/main"],"via":[],"file":"cache.c","line":34,"symbol":"main+0x42","call":"pthread_create","effects":[{"who":"cache/main","kind":"create","text":"created cache/storage at priority 10"}],"states":[["4099.1","READY","",10],["4099.2","READY","",10]]},{"n":5,"t":3101,"thread":"4099.1","name":"cache/main","prio":10,"forced":false,"instead":"","options":["cache/main","cache/storage"],"via":[],"file":"cache.c","line":37,"symbol":"main+0x5c","call":"pthread_mutex_lock","effects":[{"who":"cache/main","kind":"lock","text":"locked cache_lock"}],"states":[["4099.1","READY","",10],["4099.2","READY","",10]]},{"n":6,"t":4110,"thread":"4099.1","name":"cache/main","prio":10,"forced":false,"instead":"","options":["cache/main","cache/storage"],"via":[],"file":"cache.c","line":43,"symbol":"main+0x7b","call":"MsgSend","effects":[{"who":"cache/main","kind":"send","text":"MsgSend 8 bytes to cache:ch1"}],"states":[["4099.1","SEND","cache:ch1",10],["4099.2","READY","",10]]},{"n":7,"t":5110,"thread":"4099.2","name":"cache/storage","prio":10,"forced":false,"instead":"","options":["cache/storage"],"via":[],"file":"cache.c","line":21,"symbol":"storage+0x21","call":"MsgReceive","effects":[{"who":"cache/storage","kind":"receive","text":"received message from cache/main"}],"states":[["4099.1","REPLY","cache:ch1",10],["4099.2","READY","",10]]},{"n":8,"t":6115,"thread":"4099.2","name":"cache/storage","prio":10,"forced":false,"instead":"","options":["cache/storage"],"via":[],"file":"cache.c","line":22,"symbol":"storage+0x32","call":"pthread_mutex_lock","effects":[],"states":[["4099.1","REPLY","cache:ch1",10],["4099.2","MUTEX","cache_lock",10]]}],"arcs":[{"kind":"msg","a":"4099.1","i":4,"b":"4099.2","j":5}],"early":[],"switches":0,"cycle":["4099.1","4099.2"],"stuck":[{"key":"4099.1","name":"cache/main","state":"REPLY","on":"cache:ch1","by":"cache/storage","byKey":"4099.2","prio":10,"holds":["cache_lock"],"source":[[40,"    pthread_mutex_unlock(&cache_lock);"],[41,"#endif"],[42,"    if (miss)"],[43,"        MsgSend(coid, &refill, sizeof refill, NULL, 0);"],[44,"#ifdef FIXED"],[45,"    pthread_mutex_lock(&cache_lock);"],[46,"#endif"]],"hit":43,"via":[],"file":"cache.c","line":43,"symbol":"main+0x7b","call":"MsgSend"},{"key":"4099.2","name":"cache/storage","state":"MUTEX","on":"cache_lock","by":"cache/main","byKey":"4099.1","prio":10,"holds":[],"source":[[19,"{"],[20,"    union { struct _pulse pulse; msg_t msg; } r;"],[21,"    rcvid_t rcvid = MsgReceive(chid, &r, sizeof r, NULL);"],[22,"    pthread_mutex_lock(&cache_lock);"],[23,"    cache = r.msg.value * 2;"],[24,"    pthread_mutex_unlock(&cache_lock);"],[25,"    MsgReply(rcvid, EOK, NULL, 0);"]],"hit":22,"via":[],"file":"cache.c","line":22,"symbol":"storage+0x32","call":"pthread_mutex_lock"}],"findings":[],"output":{"cache":""},"exits":{"cache":null},"replay":"lock-over-send.json","search":{"runs":1,"steps":9,"seconds":0.04,"foundAt":1,"foundBy":"first run","shrink":0,"before":0,"complete":false,"bounds":{},"limits":0}};
+const $ = (tag, attrs = {}, ...kids) => {
+  const ns = "svg g line path circle rect text title polygon".split(" ").includes(tag);
+  const e = ns ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c);
+  return e;
+};
+const color = s => `var(--${s}, var(--READY))`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const us = ns => ns >= 1e6 ? (ns / 1e6).toFixed(2) + " ms" : (ns / 1e3).toFixed(1) + " µs";
+const procs = new Set(D.threads.map(t => t.name.split("/")[0]));
+const short = n => procs.size === 1 ? n.split("/").pop() : n.replace(/\/main$/, "");
+const place = x => x.file ? `${x.file}:${x.line}` : x.symbol || "";
+const app = document.getElementById("app");
+app.replaceChildren();
+document.title = D.headline + " · Rehearse";
+
+/* ---- header ---- */
+const S = D.search;
+app.append(
+  $("div", {class: "top"}, $("span", {}, $("b", {}, "Rehearse"), " schedule report"),
+    $("span", {}, D.programs.join(" + "))),
+  $("div", {class: "verdict" + (D.failed ? "" : " ok")}, D.rule ? D.rule.title : "No failure"),
+  $("h1", {}, D.headline),
+  $("ul", {class: "facts"},
+    D.failed && $("li", {}, D.switches ? [$("b", {}, plural(D.switches, "step")), " away from the ordinary schedule"] : [$("b", {}, "Every time"), ", even in the ordinary schedule"]),
+    $("li", {}, "modelled on ", $("b", {}, plural(D.cpus, "CPU"))),
+    S && D.failed && $("li", {}, "found in run ", $("b", {}, S.foundAt), ", after ", $("b", {}, S.seconds + " s")),
+    S && !D.failed && $("li", {}, $("b", {}, S.runs), " schedules in ", $("b", {}, S.seconds + " s")),
+    $("li", {}, $("b", {}, D.steps.length), " steps, ", us(D.time), " of virtual time")));
+
+function source(lines, hit) {
+  if (!lines.length) return null;
+  return $("div", {class: "src m"}, lines.map(([n, s]) =>
+    $("div", n === hit ? {class: "hit"} : {}, $("i", {}, n), s || " ")));
+}
+
+/* ---- who waits for whom ---- */
+if (D.stuck.length) {
+  const order = [...D.cycle, ...D.stuck.map(s => s.key).filter(k => !D.cycle.includes(k))];
+  app.append($("section", {},
+    $("h2", {}, D.cycle.length ? "Who waits for whom" : "Who is stuck"),
+    $("p", {class: "hint"}, D.cycle.length
+      ? "Follow the cards: each outlined thread needs the next one, and the last needs the first."
+      : "These threads are blocked, and nothing left in the system can wake them."),
+    $("div", {class: "waits"}, order.map(k => {
+      const s = D.stuck.find(x => x.key === k);
+      return $("div", {class: "wait sheet" + (D.cycle.includes(k) ? " in" : "")},
+        $("h3", {}, short(s.name)),
+        $("p", {}, $("span", {class: "st", style: `color:${color(s.state)}`}, s.state + "-blocked"),
+          s.on ? [" on ", $("code", {}, s.on)] : "",
+          s.by ? [", needs ", $("b", {class: "m"}, short(s.by))] : "",
+          s.call ? [$("br"), "in ", $("code", {}, s.call + "()"), " at ", $("code", {}, place(s)),
+            ...(s.via && s.via.length ? [", called from ", $("code", {}, place(s.via[0]))] : [])] : "",
+          s.holds.length ? [$("br"), "holding ", $("code", {}, s.holds.join(", "))] : ""),
+        source(s.source, s.hit));
+    }))));
+}
+const errs = D.findings.filter(f => f.severity === "error"), notes = D.findings.filter(f => f.severity !== "error");
+if (errs.length) app.append($("section", {}, $("h2", {}, "What went wrong"),
+  $("div", {class: "waits"}, errs.map(f => $("div", {class: "wait sheet in"},
+    $("h3", {}, f.rule), $("p", {}, f.text, f.file ? [$("br"), $("code", {}, place(f))] : ""), source(f.source, f.line))))));
+
+/* ---- the score ---- */
+const ROW = 64, COL = Math.max(34, Math.min(84, 940 / D.steps.length)), PAD = 26, TOP = 30;
+const seen = new Set(D.steps.flatMap(s => [s.thread, ...s.states.map(x => x[0])]));
+const lanes = D.threads.filter(t => seen.has(t.key));
+const row = Object.fromEntries(lanes.map((t, i) => [t.key, i]));
+const X = i => PAD + i * COL, Y = k => TOP + row[k] * ROW + ROW / 2;
+const W = PAD * 2 + Math.max(D.steps.length - 1, 0) * COL + 60, H = TOP + lanes.length * ROW + 12;
+const svg = $("svg", {width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img",
+  "aria-label": "Timeline of threads and the kernel calls they make"});
+for (const t of lanes) for (const d of [-8, -4, 0, 4, 8])
+  svg.append($("line", {class: "stave", x1: 0, x2: W, y1: Y(t.key) + d, y2: Y(t.key) + d}));
+/* what every lane is doing between steps */
+const stateAt = (i, k) => { const s = D.steps[i].states.find(x => x[0] === k); return s ? s[1] : null; };
+const used = new Set();
+for (const t of lanes) {
+  let from = 0;
+  for (let i = 0; i < D.steps.length; i++) {
+    const s = stateAt(i, t.key), next = i + 1 < D.steps.length ? stateAt(i + 1, t.key) : "end";
+    if (s === next) continue;
+    if (s && s !== "DEAD" && s !== "READY" && s !== "RUNNING") {
+      used.add(s);
+      const last = next === "end", stuck = last && D.stuck.some(x => x.key === t.key);
+      svg.append($("rect", {x: X(from), y: Y(t.key) - 5, height: 10, rx: 1, fill: color(s), opacity: .85,
+        width: (last ? W : X(i + 1)) - X(from)}));
+      if (stuck) svg.append($("text", {x: W - 8, y: Y(t.key) - 12, "text-anchor": "end", fill: color(s), "font-size": 12, "font-weight": 700}, s));
+    }
+    from = i + 1;
+  }
+}
+for (const a of D.arcs) {
+  const link = (p, q, i, j, dash, c) => {
+    if (!(p in row) || !(q in row) || p === q) return;
+    const x1 = X(i), y1 = Y(p), x2 = X(j), y2 = Y(q), dy = Math.sign(y2 - y1);
+    const bend = i === j ? 16 : 0, e = y2 - dy * 9;
+    svg.append($("path", {d: `M${x1} ${y1 + dy * 9} C${x1 + bend} ${(y1 + y2) / 2}, ${x2 + bend} ${(y1 + y2) / 2}, ${x2} ${e}`,
+      fill: "none", stroke: c, "stroke-width": 1.8, "stroke-dasharray": dash}),
+      $("path", {d: `M${x2 - 4} ${e - dy * 7} L${x2 + (bend ? 1 : 0)} ${e} L${x2 + 5} ${e - dy * 6}`, fill: "none", stroke: c, "stroke-width": 1.8}));
+  };
+  if (a.j != null) link(a.a, a.b, a.i, a.j, a.kind === "pulse" ? "2 4" : null, a.kind === "pulse" ? color("RECEIVE") : color("SEND"));
+  if (a.k != null) link(a.b, a.a, a.k, a.k, "6 4", color("REPLY"));
+}
+const cursor = $("rect", {x: 0, y: 4, width: COL, height: H - 8, fill: "var(--ink)", opacity: .07, rx: 3});
+svg.prepend(cursor);
+D.steps.forEach((s, i) => {
+  if (!(s.thread in row)) return;
+  const g = $("g", {class: "cell", onclick: () => go(i)},
+    $("rect", {x: X(i) - COL / 2, y: TOP, width: COL, height: H - TOP, fill: "transparent"}),
+    $("circle", {class: "head", cx: X(i), cy: Y(s.thread), r: 7, fill: s.forced ? "var(--alarm)" : "var(--ink)", stroke: "var(--sheet)", "stroke-width": 2}),
+    $("title", {}, `${s.n}. ${short(s.name)}: ${s.call} ${place(s)}`));
+  if (s.forced) g.append($("text", {x: X(i), y: 18, "text-anchor": "middle", fill: "var(--alarm)", "font-size": 12, "font-weight": 700}, "switch"),
+    $("line", {x1: X(i), x2: X(i), y1: 23, y2: Y(s.thread) - 9, stroke: "var(--alarm)", "stroke-width": 1.5}));
+  svg.append(g);
+});
+for (const e of D.early) {
+  const x = X(e.i) - COL / 2;
+  svg.append($("line", {x1: x, x2: x, y1: 23, y2: H - 8, stroke: "var(--alarm)", "stroke-width": 1.5, "stroke-dasharray": "5 4"}),
+    $("text", {x, y: 18, "text-anchor": "middle", fill: "var(--alarm)", "font-size": 12, "font-weight": 700}, "timer"));
+}
+const names = $("div", {class: "names", style: `padding-top:${TOP}px`}, lanes.map(t =>
+  $("div", {style: `height:${ROW}px`}, short(t.name), $("small", {}, `priority ${t.prio}`))));
+const scroll = $("div", {class: "scroll", tabindex: 0, "aria-label": "Schedule; use the arrow keys to step"}, svg);
+const slider = $("input", {type: "range", min: 0, max: Math.max(D.steps.length - 1, 0), value: 0, "aria-label": "Step", oninput: e => go(+e.target.value)});
+const pos = $("output"), detail = $("div", {class: "sheet"}), pidin = $("div", {class: "sheet"});
+let cur = 0, timer = null;
+const play = $("button", {onclick: () => timer ? stop() : start()}, "Play");
+const stop = () => { clearInterval(timer); timer = null; play.textContent = "Play"; };
+const start = () => {
+  if (cur >= D.steps.length - 1) go(0);
+  play.textContent = "Pause";
+  timer = setInterval(() => cur >= D.steps.length - 1 ? stop() : go(cur + 1), 450);
+};
+function go(i) {
+  cur = Math.max(0, Math.min(D.steps.length - 1, i));
+  const s = D.steps[cur]; if (!s) return;
+  slider.value = cur;
+  pos.textContent = `${cur + 1} of ${D.steps.length}`;
+  cursor.setAttribute("x", X(cur) - COL / 2);
+  const left = X(cur) - scroll.clientWidth / 2;
+  if (X(cur) < scroll.scrollLeft + 60 || X(cur) > scroll.scrollLeft + scroll.clientWidth - 60) scroll.scrollLeft = left;
+  detail.replaceChildren(...[
+    $("h2", {class: "m"}, `${short(s.name)}: ${s.call}${s.call === "continues" ? "" : "()"}`),
+    $("p", {class: "hint"}, [place(s), us(s.t), `priority ${s.prio}`].filter(Boolean).join(", ")),
+    D.early.some(e => e.i === cur) && $("p", {class: "flag"}, `A sleep or timeout ended here, while ${short(D.early.find(e => e.i === cur).over)} was still busy.`),
+    s.forced && $("p", {class: "flag"}, `The scheduler switched here. Ordinarily ${short(s.instead)} would have gone first.`),
+    s.effects.length ? $("ul", {}, s.effects.map(e => $("li", {}, e.who !== s.name && e.who !== "kernel" ? $("b", {class: "m"}, short(e.who) + " ") : "", e.text)))
+      : $("p", {class: "hint"}, "No effect on other threads yet.")].filter(Boolean));
+  pidin.replaceChildren($("h2", {}, "All threads after this step"),
+    $("div", {class: "tbl"}, $("table", {}, $("tr", {}, ["thread", "prio", "state", "blocked on"].map(h => $("th", {}, h))),
+      s.states.filter(x => x[1] !== "DEAD").map(([k, st, on, pr]) => $("tr", {},
+        $("td", {}, short((D.threads.find(t => t.key === k) || {}).name || k)), $("td", {}, pr),
+        $("td", {style: `color:${color(st)};font-weight:600`}, st), $("td", {}, on))))));
+}
+app.append($("section", {}, $("h2", {}, "The schedule, step by step"),
+  $("p", {class: "hint"}, "Each stave is a thread, each dot a kernel call. Solid curves are messages, dashed ones replies. Click a dot, or use the arrow keys."),
+  $("div", {class: "player"}, play, $("button", {onclick: () => { stop(); go(cur - 1); }}, "Back"),
+    $("button", {onclick: () => { stop(); go(cur + 1); }}, "Next"), slider, pos),
+  $("div", {class: "score sheet"}, names, scroll),
+  $("div", {class: "legend"}, [...used].map(s => $("span", {}, $("i", {style: `background:${color(s)}`}), s.toLowerCase() + (["SEND", "REPLY", "RECEIVE", "MUTEX", "CONDVAR", "JOIN", "SEM"].includes(s) ? "-blocked" : ""))),
+    D.switches ? $("span", {}, $("i", {style: "background:var(--alarm);width:10px;height:10px;border-radius:50%"}), "context switch that matters") : null),
+  $("div", {class: "now"}, detail, pidin)));
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  e.preventDefault(); stop(); go(cur + (e.key === "ArrowRight" ? 1 : -1));
+});
+const firstForced = D.steps.findIndex(s => s.forced);
+go(firstForced >= 0 ? firstForced : D.steps.length - 1);
+
+/* ---- explanation and evidence ---- */
+const bounds = S && Object.entries(S.bounds).map(([n, b]) => `${plural(+n, "CPU")}: up to ${plural(b, "preemption")}`).join("; ");
+app.append($("div", {class: "two"},
+  D.rule && $("section", {}, $("h2", {}, "Why this happens"), $("p", {}, D.rule.meaning),
+    $("h2", {style: "margin-top:16px"}, "How to fix it"), $("p", {}, D.rule.fix),
+    $("p", {}, $("a", {href: D.rule.doc}, "QNX 8.0 documentation"))),
+  $("section", {}, $("h2", {}, "How it was found"),
+    S && $("dl", {}, $("dt", {}, "Schedules tried"), $("dd", {}, S.runs + (S.complete ? " (all there are)" : "")),
+      D.failed ? [$("dt", {}, "Found by"), $("dd", {}, `${S.foundBy}, run ${S.foundAt}`),
+        $("dt", {}, "Shrunk"), $("dd", {}, S.before > D.switches ? `from ${S.before} to ${D.switches} deviations` : "could not be made simpler")] : null,
+      bounds ? [$("dt", {}, "Fully covered"), $("dd", {}, bounds)] : null,
+      S.limits ? [$("dt", {}, "Cut short"), $("dd", {}, `${S.limits} runs reached the step limit`)] : null),
+    D.replay && [$("p", {}, "Repeat this exact schedule:"), $("pre", {}, "rehearse replay " + D.replay)],
+    $("p", {class: "hint"}, "Produced by a model of the QNX 8.0 kernel built from its public documentation, running the compiled program on a host computer. Times are virtual: they order events and are not a measurement of any target."))));
+if (notes.length) app.append($("section", {}, $("h2", {}, "Also noticed"), $("ul", {}, notes.map(n => $("li", {}, n.text)))));
+const outs = Object.entries(D.output).filter(([, v]) => v);
+if (outs.length) app.append($("section", {}, $("h2", {}, "Program output in this schedule"),
+  outs.map(([k, v]) => [$("p", {class: "hint"}, k + (D.exits[k] == null ? ", still running" : `, exit status ${D.exits[k]}`)), $("pre", {}, v)]).flat()));
+app.append($("footer", {}, `Rehearse ${D.version}. Not affiliated with or endorsed by QNX or BlackBerry.`));
+</script>
+</body>
+</html>

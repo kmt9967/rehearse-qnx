@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Codelab: find and fix a QNX message-passing deadlock</title>
+<meta name="description" content="A 25-minute QNX 8.0 codelab: make a deadlock happen, see why sleep() does not fix it, repair the design.">
+<link rel="stylesheet" href="style.css"></head><body><div class="wrap">
+<div class="bar"><b><a href="./" style="text-decoration:none">Rehearse</a></b><nav><a href="https://github.com/kmt9967/rehearse-qnx/blob/main/docs/codelab.md">Source</a><a href="https://github.com/kmt9967/rehearse-qnx">GitHub</a></nav></div>
+<div class="lab"><aside><a href="#1-set-up">1. Set up</a><a href="#2-read-the-system">2. Read the system</a><a href="#3-run-it-once">3. Run it once</a><a href="#4-try-the-other-orders">4. Try the other orders</a><a href="#5-the-fix-that-everybody-tries-first">5. The fix that everybody tries first</a><a href="#6-fix-the-design">6. Fix the design</a><a href="#7-keep-it-fixed">7. Keep it fixed</a><a href="#8-on-qnx">8. On QNX</a><a href="#troubleshooting">Troubleshooting</a><a href="#what-to-remember">What to remember</a></aside><article><h1 id="find-and-fix-a-qnx-message-passing-deadlock-without-a-target">Find and fix a QNX message-passing deadlock without a target</h1>
+<p><em>QNX 8.0 · C · about 25 minutes · no QNX licence or hardware needed until the last step</em></p>
+<p>Two services on a vehicle computer ask each other a question at the same moment, and the screen
+freezes. On your desk it never happens. In this codelab you will make it happen on purpose, see
+exactly why, try the fix that everybody tries first, see that it does not work, and then repair the
+design.</p>
+<p><strong>You will learn to</strong></p>
+<ul>
+<li>explain what SEND-blocked and REPLY-blocked mean, and why two servers must not send to each other</li>
+<li>find a schedule in which compiled QNX programs deadlock, and replay it</li>
+<li>recognise a <code>sleep()</code> that hides a race instead of fixing it</li>
+<li>restore a <em>sending hierarchy</em>, and prove within the model that the deadlock is gone</li>
+<li>keep it gone with a check in CI</li>
+</ul>
+<p><strong>You need</strong></p>
+<ul>
+<li>to read C, and to have heard of <code>MsgSend()</code>, <code>MsgReceive()</code> and <code>MsgReply()</code></li>
+<li>Python 3.10 or later (we tested on Windows 11; Linux and macOS should work, but are untested)</li>
+<li>for step 8 only: QNX SDP 8.0 and a target or virtual machine</li>
+</ul>
+<h2 id="1-set-up">1. Set up</h2>
+<pre><code class="language-console">git clone https://github.com/kmt9967/rehearse-qnx
+cd rehearse-qnx
+pip install -e &quot;.[cc]&quot;
+cd examples/02_two_processes
+</code></pre>
+<p>Rehearse runs QNX programs on an emulated CPU and answers their kernel calls from a model of the
+QNX 8.0 kernel. Because the model decides who runs next, it can try one order after another. The
+<code>cc</code> extra brings a small C compiler, so you do not need the QNX SDP yet.</p>
+<p>Compile the three programs:</p>
+<pre><code class="language-console"><span class="d">$</span> rehearse cc map.c -o map
+<span class="d">$</span> rehearse cc navigation.c -o navigation
+<span class="d">$</span> rehearse cc display.c -o display
+</code></pre>
+<h2 id="2-read-the-system">2. Read the system</h2>
+<p>There are two servers and a client.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Program</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>map</code></td>
+<td>knows the map tiles; redraws the screen around the vehicle</td>
+</tr>
+<tr>
+<td><code>navigation</code></td>
+<td>knows the position; when it starts, it asks <code>map</code> which tiles it needs</td>
+</tr>
+<tr>
+<td><code>display</code></td>
+<td>asks <code>map</code> for a redraw</td>
+</tr>
+</tbody>
+</table></div>
+<p>All questions go through one helper in <code>vehicle.h</code>. <code>MsgSend()</code> copies the question to the server and
+<strong>blocks the caller until the server replies</strong>:</p>
+<pre><code class="language-c">static inline int32_t ask(int coid, uint16_t type, int32_t value)
+{
+    msg_t m = { type, value }, r = { 0, 0 };
+    if (MsgSend(coid, &amp;m, sizeof m, &amp;r, sizeof r) == -1) {
+</code></pre>
+<p>While it waits, the caller is <em>SEND-blocked</em> until the server has received the message, and
+<em>REPLY-blocked</em> from then until the server answers.</p>
+<p>Now look at the part of <code>map.c</code> that handles a redraw:</p>
+<pre><code class="language-c">            if (position == 0)           /* server -&gt; server: the bug */
+                position = ask(name_open(&quot;navigation&quot;, 0), MSG_POSITION, 0);
+</code></pre>
+<p>If the map service does not know the position yet, it asks navigation. Reasonable? Keep it in mind.</p>
+<h2 id="3-run-it-once">3. Run it once</h2>
+<pre><code class="language-console"><span class="d">$</span> rehearse run map navigation display
+navigation: 168 tiles loaded
+map: redraw around tile 42
+display: redraw requested
+</code></pre>
+<p>It works, and it works again. Each program starts after the one before it is up, like in a start
+script with <code>waitfor</code>, and navigation gets its tiles before the display asks for anything. That is
+the likely order on a target, too. Who would look for a bug here?</p>
+<h2 id="4-try-the-other-orders">4. Try the other orders</h2>
+<pre><code class="language-console"><span class="d">$</span> rehearse explore map navigation display --save deadlock.json --report report.html
+
+<span class="r">DEADLOCK</span>  map and navigation wait for each other
+
+  &gt; map/main                   <span class="y">SEND</span>-blocked on navigation:ch1 (navigation), needs navigation/main
+      in MsgSend()  vehicle.h:21, called from map.c:25
+  &gt; navigation/main            <span class="y">SEND</span>-blocked on map:ch1 (map), needs map/main
+      in MsgSend()  vehicle.h:21, called from navigation.c:12
+
+  Schedule: 1 deviation from the ordinary one, on 1 CPU:
+    step 6: display/main gets to name_open() display.c:6 before navigation/main goes on
+</code></pre>
+<p>After a few dozen schedules Rehearse has found one that hangs. Read it from the bottom:</p>
+<ol>
+<li><em>display gets to run before navigation goes on.</em> One context switch at an unlucky moment, for
+   example because an interrupt handler took the CPU. Nothing more is needed.</li>
+<li>So the redraw request reaches <code>map</code> before navigation has asked for its tiles. The position is
+   still unknown, and <code>map</code> asks navigation (<code>map.c:25</code>).</li>
+<li>Navigation is not listening. It is asking <code>map</code> for tiles (<code>navigation.c:12</code>).</li>
+<li>Each is SEND-blocked on a server that will never call <code>MsgReceive()</code> again.</li>
+</ol>
+<p>No timeout is armed, so this state lasts until somebody reboots the car.</p>
+<p>Open <code>report.html</code>. The upper part shows the two blocked calls. The lower part is the schedule: one
+line per thread, one dot per kernel call, curves for messages. Step through it with the arrow keys
+and watch the two lines turn orange and stay orange.</p>
+<p>The schedule is saved in <code>deadlock.json</code>. It replays the same way every time, on any computer:</p>
+<pre><code class="language-console"><span class="d">$</span> rehearse replay deadlock.json --trace
+   4        3.1 us  navigation/main          name_open              navigation.c:7
+
+<span class="r">DEADLOCK</span>  map and navigation wait for each other
+</code></pre>
+<h2 id="5-the-fix-that-everybody-tries-first">5. The fix that everybody tries first</h2>
+<p>"The display starts too early. Let it wait a moment." Change <code>display.c</code>:</p>
+<p><strong>display.c</strong></p>
+<pre><code class="language-c">/* Display: asks the map service to redraw. */
+#include &quot;vehicle.h&quot;
+#include &lt;unistd.h&gt;
+
+int main(void)
+{
+    usleep(100000);                      /* give navigation time to start */
+    int map = name_open(&quot;map&quot;, 0);
+    if (map == -1) {
+        perror(&quot;display: name_open&quot;);
+        return EXIT_FAILURE;
+    }
+    ask(map, MSG_START, 0);
+    puts(&quot;display: redraw requested&quot;);
+    return EXIT_SUCCESS;
+}
+</code></pre>
+<pre><code class="language-console"><span class="d">$</span> rehearse cc display.c -o display
+<span class="d">$</span> rehearse explore map navigation display
+NO FAILURE  348 schedules, 8122 kernel and libc steps
+  Coverage: every schedule of the model was tried.
+  Some threads only run in this order because of a sleep or a timeout. Add
+  --jitter to find out what happens when the others are slower than that.
+</code></pre>
+<p>Every schedule passes. Is the bug gone? Read the third line of the result. The programs are only
+safe <em>as long as navigation needs less than 100 ms</em>. A slow flash chip, a busier CPU or a bigger map,
+and it does not. <code>--jitter</code> drops the belief that a sleep is always long enough:</p>
+<pre><code class="language-console"><span class="d">$</span> rehearse explore map navigation display --jitter
+<span class="r">DEADLOCK</span>  map and navigation wait for each other
+</code></pre>
+<p>The same two blocked calls. The sleep did not remove the deadlock. It made it rare, and a rare
+deadlock is worse than a frequent one.</p>
+<h2 id="6-fix-the-design">6. Fix the design</h2>
+<p>The <a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Robust.html">QNX System Architecture guide</a>
+gives the rule: two threads must never send to each other, and threads should be arranged in a
+hierarchy in which messages only go up. Here that means: navigation may send to <code>map</code>, because
+<code>map</code> is the server. <code>map</code> must not send to navigation.</p>
+<p>But <code>map</code> needs the position! It already gets it. Navigation's request for tiles contains it, and
+<code>map</code> stores it. So before the first request there is simply nothing to draw around, and the next
+redraw will be right. Remove the question:</p>
+<p><strong>map.c</strong></p>
+<pre><code class="language-c">/* Map service: serves tiles, and redraws the screen around the vehicle. */
+#include &quot;vehicle.h&quot;
+
+int main(void)
+{
+    name_attach_t *self = name_attach(NULL, &quot;map&quot;, 0);
+    if (self == NULL) {
+        perror(&quot;map: name_attach&quot;);
+        return EXIT_FAILURE;
+    }
+    int position = 0;                    /* 0: not known yet */
+    for (;;) {
+        recv_t r;
+        rcvid_t rcvid = MsgReceive(self-&gt;chid, &amp;r, sizeof r, NULL);
+        if (rcvid == 0)                  /* pulse: a client disconnected */
+            continue;
+        if (r.type == MSG_ROUTE) {       /* navigation asks for tiles */
+            position = r.msg.value;
+            msg_t tiles = { MSG_ROUTE, position * 4 };
+            MsgReply(rcvid, EOK, &amp;tiles, sizeof tiles);
+            printf(&quot;map: redraw around tile %d\n&quot;, position);
+        } else {                         /* the display asks for a redraw */
+            MsgReply(rcvid, EOK, NULL, 0);
+            if (position != 0)
+                printf(&quot;map: redraw around tile %d\n&quot;, position);
+        }
+    }
+}
+</code></pre>
+<p>Take the sleep out again, since it has no purpose any more:</p>
+<p><strong>display.c</strong></p>
+<pre><code class="language-c">/* Display: asks the map service to redraw. */
+#include &quot;vehicle.h&quot;
+
+int main(void)
+{
+    int map = name_open(&quot;map&quot;, 0);
+    if (map == -1) {
+        perror(&quot;display: name_open&quot;);
+        return EXIT_FAILURE;
+    }
+    ask(map, MSG_START, 0);
+    puts(&quot;display: redraw requested&quot;);
+    return EXIT_SUCCESS;
+}
+</code></pre>
+<p>And rehearse, this time with jitter from the beginning. <code>--exhaustive</code> skips the clever ordering and
+simply tries everything, which takes about a minute here:</p>
+<pre><code class="language-console"><span class="d">$</span> rehearse cc map.c -o map
+<span class="d">$</span> rehearse cc display.c -o display
+<span class="d">$</span> rehearse replay deadlock.json
+NO FAILURE  this schedule now finishes normally
+<span class="d">$</span> rehearse explore map navigation display --jitter --exhaustive
+NO FAILURE  3756 schedules, 76992 kernel and libc steps
+  Coverage: every schedule of the model was tried.
+</code></pre>
+<p>Compare this with step 5. There, every schedule passed <em>as long as the sleep was long enough</em>. Here,
+every schedule passes, full stop. No order of these kernel calls leads to a deadlock.</p>
+<blockquote>
+<p><strong>If the server has real news for a client</strong>, use a pulse. <code>MsgSendPulse()</code> and
+<code>MsgDeliverEvent()</code> do not block, so they may go down the hierarchy. The client receives the pulse
+and then sends a message to fetch the data.
+<a href="https://github.com/kmt9967/rehearse-qnx/tree/main/examples/01_callback_deadlock">Example 01</a>
+does exactly this, and
+<a href="https://github.com/kmt9967/rehearse-qnx/tree/main/examples/06_unregistered_event">example 06</a>
+shows the step that QNX 8.0 added: the client has to register the event first.</p>
+</blockquote>
+<h2 id="7-keep-it-fixed">7. Keep it fixed</h2>
+<p><code>rehearse explore</code> ends with status 1 when it finds something, so a CI job needs no extra logic. On
+GitHub Actions it also prints annotations that mark the blocked lines:</p>
+<pre><code class="language-yaml">- run: pip install &quot;rehearse-qnx[cc] @ git+https://github.com/kmt9967/rehearse-qnx&quot;
+- run: |
+    for p in map navigation display; do rehearse cc $p.c -o $p; done
+    rehearse explore map navigation display --jitter --report report.html
+</code></pre>
+<h2 id="8-on-qnx">8. On QNX</h2>
+<p>The programs use nothing but QNX APIs. With QNX SDP 8.0, build them for your target. Rehearse accepts
+these files too:</p>
+<pre><code class="language-console">qcc -Vgcc_ntoaarch64le -g -o map map.c
+qcc -Vgcc_ntoaarch64le -g -o navigation navigation.c
+qcc -Vgcc_ntoaarch64le -g -o display display.c
+rehearse explore map navigation display --jitter
+</code></pre>
+<p>On the target, start them with</p>
+<pre><code class="language-console">map &amp; waitfor /dev/name/local/map
+navigation &amp; waitfor /dev/name/local/navigation
+display
+</code></pre>
+<p>To see the deadlock there with the original files, put <code>sleep(1);</code> right before navigation's <code>ask()</code>
+and look at the blocked states with <code>pidin</code>. <em>(We did not have a target. This step follows the QNX
+documentation and has not been run by us. All the other steps have: a test in the repository runs
+each command on this page and compares the output.)</em></p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>You see</th>
+<th>Reason and remedy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rehearse: command not found</code></td>
+<td>The Python scripts directory is not on your <code>PATH</code>. Use <code>python -m rehearse.cli</code> instead</td>
+</tr>
+<tr>
+<td><code>No module named ziglang</code></td>
+<td>Install with the extra: <code>pip install -e ".[cc]"</code></td>
+</tr>
+<tr>
+<td><code>NOT SUPPORTED  ... calls foo()</code></td>
+<td>The model does not know <code>foo()</code>. <code>rehearse check PROG</code> lists all such calls. It never counts as a pass</td>
+</tr>
+<tr>
+<td>Line numbers are missing</td>
+<td>The program was built without <code>-g</code>, or stripped</td>
+</tr>
+<tr>
+<td><code>display: name_open: No such file or directory</code></td>
+<td>The client started before the server. List the servers first, or you used <code>--race-start</code></td>
+</tr>
+<tr>
+<td>Exit status 3</td>
+<td>All runs reached the step limit. Raise it with <code>--max-steps</code>, or let the program end sooner</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="what-to-remember">What to remember</h2>
+<p>A deadlock is a property of the design, and a test run shows only one path through it. Three habits
+help: draw the arrows of "who sends to whom" and keep them acyclic, notify with pulses, and never
+let a <code>sleep()</code> stand in for an order that you can enforce.</p>
+<p><strong>Exercise.</strong> <a href="https://github.com/kmt9967/rehearse-qnx/tree/main/examples/05_unblock_pulse">Example 05</a>
+has a client that arms a timeout with <code>TimerTimeout()</code> and still hangs for ever. Find out why with
+<code>rehearse explore</code>, then read about <code>_NTO_CHF_UNBLOCK</code> in
+<a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/channelcreate.html">ChannelCreate()</a>.</p>
+<p><strong>References in the QNX 8.0 documentation</strong></p>
+<ul>
+<li><a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Sync_messaging.html">Synchronous message passing</a></li>
+<li><a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Robust.html">Robust implementations with Send/Receive/Reply</a></li>
+<li><a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgsend.html">MsgSend()</a>,
+  <a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgsendpulse.html">MsgSendPulse()</a>,
+  <a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/n/name_attach.html">name_attach()</a></li>
+</ul></article></div>
+<footer>Apache-2.0. Not affiliated with or endorsed by QNX or BlackBerry.</footer></div>
+<script>
+const links = [...document.querySelectorAll("aside a")];
+const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) links.forEach(a => a.classList.toggle("on", a.hash === "#" + e.target.id)); }), {rootMargin: "0px 0px -75% 0px"});
+document.querySelectorAll("article h2").forEach(h => seen.observe(h));
+</script></body></html>
