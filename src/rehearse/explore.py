@@ -185,9 +185,7 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
             kind, detail = "unsupported", m.unsupported
             break
         k.fire_due()
-        # Doc (waitfor): start scripts launch the next program once the one
-        # before it is up, i.e. once it waits for something or has finished.
-        if todo and not any(t.runnable for p in k.processes.values() for t in p.threads):
+        if todo and _is_up(k):
             launch()
         cand: list = k.candidates()
         if not cand:
@@ -206,11 +204,15 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
             detail = (f"stopped after {m.steps} kernel calls and "
                       f"{k.now / MS:.1f} ms of virtual time")
             break
-        in_compute = last in cand and last.ctx.computing
+        # A thread that is not about to make a visible call (it has just started,
+        # was just woken, or is computing) commutes with everything else, so no
+        # schedule is lost by letting it run up to its next visible call at once.
+        local = [t for t in cand if t.ctx.pending is None]
         yielded = last is not None and last.yielded
-        if in_compute and slices < 20:
-            t, choice, options = last, 0, [last]
-            slices += 1
+        if local and slices < 20:
+            t = last if last in local else local[0]
+            choice, options = 0, [t]
+            slices = slices + 1 if t is last and t.ctx.computing else 0
         else:
             options = list(cand)
             cont = last in options and not yielded and slices < 20
@@ -257,7 +259,7 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
                       f"of virtual time; {h} was {rec['state']}-blocked on {rec['on']}",
                       site=f"{h}/{low}/{mid}", ns=rec["ns"], at=rec["at"])
     after = dict(zip(cyc, cyc[1:] + cyc[:1]))
-    return Outcome(
+    out = Outcome(
         kind=kind, ncpu=ncpu, schedule=schedule, decisions=decisions, steps=m.steps, now=k.now,
         findings=k.findings, detail=detail, cycle=[t.label for t in cyc],
         stuck=[_row(m, k, t, after.get(t)) for t in stuck], trace=steps, events=k.events,
@@ -265,6 +267,20 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
         exit_codes={p.name: p.exit_code for p in k.processes.values()},
         threads=[dict(name=t.label, pid=p.pid, tid=t.tid, prio=t.base_prio, state=t.state)
                  for p in k.processes.values() for t in p.threads])
+    m.close()
+    return out
+
+
+def _is_up(k: K.Kernel) -> bool:
+    """Has the program started last come up?
+
+    Start scripts write ``server & waitfor /dev/name/local/server; client``: the
+    next program starts once the previous one has published its name.  A program
+    without a name counts as up when all of its threads wait, or it has ended.
+    """
+    p = list(k.processes.values())[-1]
+    return any(ch.proc is p for ch in k.names.values()) or not any(
+        t.runnable for t in p.threads)
 
 
 def _row(m: Machine, k: K.Kernel, t: K.Thread, after: Optional[K.Thread]) -> dict:

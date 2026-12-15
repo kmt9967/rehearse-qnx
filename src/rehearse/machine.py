@@ -8,13 +8,16 @@ goes next.  Everything between two visible calls is executed atomically.
 """
 from __future__ import annotations
 
+import copy
+import ctypes
 import inspect
+import mmap
 import os
 import struct
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, Sequence
 
-from unicorn import (UC_HOOK_BLOCK, UC_HOOK_CODE, UC_PROT_ALL, UC_PROT_READ, Uc, UcError)
+from unicorn import UC_HOOK_BLOCK, UC_HOOK_CODE, UC_PROT_ALL, Uc, UcError
 
 from . import kernel as K
 from .abi import ABIS, MASK, RegArgs
@@ -29,6 +32,7 @@ TRAP_SIZE = 0x40000
 PAGE = 0x1000
 DEFAULT_STACK = 256 * 1024  # Doc (pthread_attr_init): 256 KB for new threads
 MAIN_STACK = 512 * 1024
+STACK_SLOT = 0x1000000
 
 KCALL_NS = 1000  # nominal cost charged for a kernel call
 LIBC_NS = 50
@@ -103,6 +107,52 @@ class ThreadCtx:
     computing: bool = False  # used up a time slice between two visible calls
 
 
+class Cpu:
+    """A Unicorn engine with a linked program in it, reusable between runs."""
+
+    def __init__(self, uc: Uc, guest: "Guest"):
+        self.uc, self.guest = uc, guest
+        self.heap_mapped = HEAP_BASE
+        self.stacks: dict[int, tuple[int, int]] = {}
+        self.ram: dict[int, tuple[int, int, Any]] = {}  # guest address -> host memory
+
+    def map_ram(self, addr: int, size: int) -> None:
+        """Guest memory backed by a host buffer, so that it can be wiped fast."""
+        mem = mmap.mmap(-1, size)
+        host = ctypes.addressof(ctypes.c_char.from_buffer(mem))
+        self.uc.mem_map_ptr(addr, size, UC_PROT_ALL, host)
+        self.ram[addr] = (host, size, mem)
+
+    def wipe(self, addr: int, used: int) -> None:
+        host, size, _ = self.ram[addr]
+        ctypes.memset(host, 0, min(used, size))
+
+    def freeze(self, g: "Guest") -> None:
+        self.regs = self.uc.context_save()
+        self.image = [(b + s.vaddr, g.read(b + s.vaddr, s.memsz))
+                      for b, img in g.bases for s in img.segments if s.flags & 2]
+        self.image.append((DATA_BASE, g.read(DATA_BASE, g.data_next - DATA_BASE)))
+        self.bases, self.traps, self.trap_of = g.bases, list(g.traps), dict(g.trap_of)
+        self.objects, self.data_next = dict(g.objects), g.data_next
+        self.libc = copy.deepcopy(g.libc)
+
+    def on_trap(self, uc, addr, size, _):
+        self.guest.trap_hit = (addr - TRAP_BASE) >> 4
+        uc.emu_stop()
+
+    def on_block(self, uc, addr, size, _):
+        g = self.guest
+        if addr >= TRAP_BASE:
+            return
+        if g.used >= g.budget:  # always lets at least one block run
+            uc.emu_stop()
+            return
+        g.used += size * NS_PER_CODE_BYTE
+
+
+_POOL: dict[tuple, list[Cpu]] = {}
+
+
 class Guest:
     """One QNX process: an address space plus libc state."""
 
@@ -112,46 +162,70 @@ class Guest:
         proc.ctx = self
         self.images, self.argv, self.env = images, argv, env
         self.abi = ABIS[images[0].arch]
-        self.uc = Uc(self.abi.arch, self.abi.mode)
-        self.abi.setup(self.uc)
         self.active: Optional[K.Thread] = None
-        self.bases: list[tuple[int, Image]] = []
-        self.traps: list[str] = []
-        self.trap_of: dict[str, int] = {}
-        self.objects: dict[str, int] = {}
         self.trap_hit = -1
         self.budget = 0.0
         self.used = 0.0
         self.heap_next = HEAP_BASE
-        self.heap_mapped = HEAP_BASE
         self.free: dict[int, list[int]] = {}
         self.sizes: dict[int, int] = {}
-        self.stack_next = STACK_TOP
+        self.nstacks = 0
+        self.stdout = bytearray()
+        # Translated code survives in a warm CPU, which makes the second and every
+        # later run of the same program several times faster than the first.
+        self.key = (m.precise, *(i.sha256 for i in images))
+        pool = _POOL.setdefault(self.key, [])
+        self.cpu = pool.pop() if pool else None
+        if self.cpu is not None:
+            self._adopt(self.cpu)
+            return
+        self.uc = Uc(self.abi.arch, self.abi.mode)
+        self.abi.setup(self.uc)
+        self.cpu = Cpu(self.uc, self)
+        self.bases: list[tuple[int, Image]] = []
+        self.traps: list[str] = []
+        self.trap_of: dict[str, int] = {}
+        self.objects: dict[str, int] = {}
         self.data_next = DATA_BASE
         self.libc: dict[str, Any] = {}  # per-process state of the libc handlers
-        self.stdout = bytearray()
         self.uc.mem_map(DATA_BASE, 0x100000)
         self.uc.mem_map(TRAP_BASE, TRAP_SIZE)
         self.uc.mem_write(TRAP_BASE, self.abi.trap_fill * (TRAP_SIZE // 16))
-        self.uc.hook_add(UC_HOOK_CODE, self._on_trap, begin=TRAP_BASE, end=TRAP_BASE + TRAP_SIZE)
+        self.uc.hook_add(UC_HOOK_CODE, self.cpu.on_trap, begin=TRAP_BASE,
+                         end=TRAP_BASE + TRAP_SIZE)
         if m.precise:
-            self.uc.hook_add(UC_HOOK_BLOCK, self._on_block)
+            self.uc.hook_add(UC_HOOK_BLOCK, self.cpu.on_block)
         for name in ("<thread-return>", "<callback-return>"):
             self._trap(name)
         self._link()
+        self.cpu.freeze(self)
 
-    # -------------------------------------------------------------- hooks
-    def _on_trap(self, uc, addr, size, _):
-        self.trap_hit = (addr - TRAP_BASE) >> 4
-        uc.emu_stop()
+    def _adopt(self, cpu: "Cpu") -> None:
+        """Take over a pooled CPU whose memory looks as it did after linking."""
+        cpu.guest, self.uc = self, cpu.uc
+        self.uc.context_restore(cpu.regs)
+        for addr, data in cpu.image:
+            self.uc.mem_write(addr, data)
+        self.bases, self.traps, self.trap_of = cpu.bases, list(cpu.traps), dict(cpu.trap_of)
+        self.objects, self.data_next = dict(cpu.objects), cpu.data_next
+        self.libc = copy.deepcopy(cpu.libc)
 
-    def _on_block(self, uc, addr, size, _):
-        if addr >= TRAP_BASE:
+    def close(self) -> None:
+        """Wipe what the program wrote and hand the CPU back to the pool."""
+        uc, cpu = self.uc, self.cpu
+        if cpu is None:
             return
-        if self.used >= self.budget:  # always lets at least one block run
-            uc.emu_stop()
-            return
-        self.used += size * NS_PER_CODE_BYTE
+        self.cpu = None
+        if self.heap_next > HEAP_BASE:
+            if cpu.heap_mapped - HEAP_BASE > 16 << 20:
+                return  # large heap: cheaper to start afresh
+            for a in cpu.ram:
+                if HEAP_BASE <= a < self.heap_next:
+                    cpu.wipe(a, self.heap_next - a)
+        uc.mem_write(DATA_BASE, bytes(self.data_next - DATA_BASE))
+        for i in range(self.nstacks):
+            cpu.wipe(*cpu.stacks[i])
+        _POOL.setdefault(self.key, []).append(cpu)
 
     # ------------------------------------------------------------- memory
     def read(self, a: int, n: int) -> bytes:
@@ -232,10 +306,10 @@ class Guest:
             if self.heap_next > HEAP_BASE + self.m.heap_limit:
                 self.heap_next -= size
                 return 0
-            while self.heap_next > self.heap_mapped:
+            while self.heap_next > self.cpu.heap_mapped:
                 step = max(0x100000, (size + 0xFFFFF) & ~0xFFFFF)
-                self.uc.mem_map(self.heap_mapped, step)
-                self.heap_mapped += step
+                self.cpu.map_ram(self.cpu.heap_mapped, step)
+                self.cpu.heap_mapped += step
         self.sizes[a] = (size, n)
         return a
 
@@ -337,9 +411,17 @@ class Guest:
     # ------------------------------------------------------------ threads
     def new_stack(self, size: int) -> tuple[int, int]:
         size = (size + PAGE - 1) & ~(PAGE - 1)
-        top = self.stack_next
-        self.uc.mem_map(top - size, size)
-        self.stack_next = top - size - 16 * PAGE  # guard gap stays unmapped
+        size = min(size, STACK_SLOT - 16 * PAGE)  # the gap below stays unmapped
+        i = self.nstacks
+        self.nstacks += 1
+        top = STACK_TOP - i * STACK_SLOT
+        have = self.cpu.stacks.get(i)
+        if have is not None and have[1] != size:
+            self.uc.mem_unmap(*have)
+            have = None
+        if have is None:
+            self.cpu.map_ram(top - size, size)
+            self.cpu.stacks[i] = (top - size, size)
         return top - size, top
 
     def start_main(self, t: K.Thread) -> None:
@@ -461,6 +543,10 @@ class Machine:
         main.name = "main"
         g.start_main(main)
         return g
+
+    def close(self) -> None:
+        for g in self.guests:
+            g.close()
 
     # ---------------------------------------------------------- execution
     def step(self, t: K.Thread) -> None:
