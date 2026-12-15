@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rehearse: find QNX deadlocks before the target does</title>
+<meta name="description" content="Run compiled QNX 8.0 programs through every thread schedule on your own computer, and replay the one that deadlocks.">
+<meta property="og:image" content="https://kmt9967.github.io/rehearse-qnx/cover.png">
+<link rel="stylesheet" href="style.css"></head>
+<body><div class="wrap">
+<div class="bar"><b>Rehearse</b><nav><a href="codelab.html">Codelab</a><a href="reports/two-processes.html">Live report</a><a href="https://github.com/kmt9967/rehearse-qnx">GitHub</a></nav></div>
+<h1>Your QNX deadlock, before the target finds it</h1>
+<p class="lead">Rehearse runs your compiled QNX 8.0 programs on your own computer, tries the thread schedules a target might pick, and hands you the one that hangs. It replays the same way every time.</p>
+
+<div class="score sheet">
+ <div class="pick"><button id="b0" aria-pressed="false">The ordinary order<small>What your test bench does, again and again</small></button><button id="b1" class="bad" aria-pressed="true">One context switch later<small>What can happen in the car</small></button></div>
+ <div class="draw" id="draw"></div><p class="say" id="say"></p>
+</div>
+<p style="color:var(--soft);font-size:15px;margin-top:10px">Recorded from <a href="https://github.com/kmt9967/rehearse-qnx/tree/main/examples/02_two_processes">three example programs</a>. Each dot is a kernel call, each solid curve a message, each dashed curve a reply.</p>
+<div class="acts"><a class="btn" href="https://github.com/kmt9967/rehearse-qnx#try-it-in-two-minutes">Try it in two minutes</a><a class="btn q" href="codelab.html">Follow the codelab</a></div>
+</div>
+
+<section><div class="wrap cols">
+<div><h2>It checks the binary you ship</h2>
+<p>QNX programs talk by sending messages, and a sender stays blocked until it gets a reply. Two servers that ask each other a question at the wrong moment wait for ever. Whether they do depends on who gets the CPU first.</p>
+<p>Rehearse executes the machine code from <code>qcc</code>, for x86_64 or AArch64, on an emulated CPU. Its kernel calls are answered by a model of the QNX 8.0 kernel, and that model decides who runs next. So it can try one order after another, a few hundred per second, with no target and no licence server.</p></div>
+<pre><span class="d">$</span> rehearse explore map navigation display
+
+<span class="r">DEADLOCK</span>  map and navigation wait for each other
+
+  <span class="r">&gt;</span> map/main         <span class="y">SEND</span>-blocked on navigation:ch1
+      in MsgSend()  <span class="c">vehicle.h:21</span>, called from <span class="c">map.c:25</span>
+  <span class="r">&gt;</span> navigation/main  <span class="y">SEND</span>-blocked on map:ch1
+      in MsgSend()  <span class="c">vehicle.h:21</span>, called from <span class="c">navigation.c:12</span>
+
+  Schedule: 1 deviation from the ordinary one
+    step 6: display/main gets to name_open()
+            before navigation/main goes on</pre>
+</div></section>
+
+<section><div class="wrap"><div class="ruled">
+<h2>What it looks for</h2>
+<div class="tbl"><table><tr><th>Bug</th><th>Why a test run misses it</th></tr>
+<tr><td>Threads or processes that send to each other</td><td>Needs two questions at the same moment</td></tr>
+<tr><td>A mutex held across <code>MsgSend()</code></td><td>The server rarely wants that mutex</td></tr>
+<tr><td>A condition variable signalled before anyone waits</td><td>The waiter is usually earlier</td></tr>
+<tr><td>A server that ignores <code>_PULSE_CODE_UNBLOCK</code></td><td>The client's timeout looks like a safety net, and is not one</td></tr>
+<tr><td>Priority inversion through <code>_NTO_CHF_FIXED_PRIORITY</code></td><td>The program finishes, only late</td></tr>
+<tr><td>Events that QNX 8.0 refuses because nobody registered them</td><td>The same code worked on QNX 7</td></tr></table></div>
+<p>20 kinds of finding, each with its reason, a fix, and the page of the QNX documentation it comes from.</p>
+</div></div></section>
+
+<section><div class="wrap"><div class="ruled">
+<h2>Why you can believe it</h2>
+<p>Rehearse has not been compared with a QNX target, because we did not have one. These are the checks we could do, and you can repeat every one of them.</p>
+<div class="tbl"><table>
+<tr><td class="n">/*N_ZSTD*/</td><td>schedules of the genuine QNX build of <code>zstd</code>, with five threads, on both architectures. Every output was identical and correct.</td></tr>
+<tr><td class="n">/*N_DIFF*/</td><td>random concurrent programs whose possible end states were predicted by a second, independent model. It disagreed on none.</td></tr>
+<tr><td class="n">65</td><td>statements from the QNX documentation, checked by a program that you can also run on your target.</td></tr>
+<tr><td class="n">/*N_MUT*/</td><td>deliberate mistakes planted in the model were caught by the tests.</td></tr></table></div>
+<p><a href="https://github.com/kmt9967/rehearse-qnx/blob/main/docs/testing.md">Commands, numbers and limits</a></p>
+</div></div></section>
+
+<div class="wrap"><footer>Apache-2.0. Written by Claude, an AI model by Anthropic, under the direction of Talal Khawaja for the QNX Global Hackathon 2026. QNX is a trademark of BlackBerry Limited. Not affiliated with or endorsed by QNX or BlackBerry.</footer></div>
+<script>
+const RUNS = /*RUNS*/null;
+const SAY = ["Navigation asks the map for its tiles first. By the time the display wants a redraw, the map knows where the vehicle is. Nothing goes wrong, however often you test it.",
+ "The display gets the CPU one moment earlier. The map does not know the position yet and asks navigation. Navigation is already waiting for the map. Neither will ever run again."];
+const NS = "http://www.w3.org/2000/svg", C = {SEND:"var(--SEND)",REPLY:"var(--REPLY)",RECEIVE:"var(--RECEIVE)"};
+function el(t, a, p, s){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(s!=null)e.textContent=s;p&&p.append(e);return e}
+let raf;
+function show(n){
+  const d=RUNS[n], W=1080, L=150, R=64, T=34, rows=d.threads, H=T+rows.length*R+10, col=(W-L-50)/Math.max(...RUNS.map(r=>r.steps.length));
+  const Y=Object.fromEntries(rows.map((t,i)=>[t.key,T+i*R+R/2])), X=i=>L+24+i*col;
+  b0.setAttribute("aria-pressed",n===0); b1.setAttribute("aria-pressed",n===1);
+  say.textContent=SAY[n]; draw.replaceChildren(); cancelAnimationFrame(raf);
+  const s=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img","aria-label":SAY[n]}); draw.append(s);
+  const id="c"+n, cp=el("clipPath",{id},s), cr=el("rect",{x:0,y:0,width:0,height:H},cp);
+  for(const t of rows){for(const y of[-8,-4,0,4,8])el("line",{x1:L,x2:W,y1:Y[t.key]+y,y2:Y[t.key]+y,stroke:"var(--faint)"},s);
+    el("text",{x:18,y:Y[t.key]+5,"font-size":16,"font-weight":600,fill:"var(--ink)"},s,t.name.replace("/main",""))}
+  const g=el("g",{"clip-path":`url(#${id})`},s), N=d.steps.length, end=n?W:X(N-1)+30;
+  const st=(i,k)=>{const x=d.steps[i].states.find(q=>q[0]===k);return x?x[1]:null};
+  for(const t of rows){let from=0;for(let i=0;i<N;i++){const a=st(i,t.key),b=i+1<N?st(i+1,t.key):"end";if(a===b)continue;
+    if(C[a]){const x2=b==="end"?end:X(i+1);el("rect",{x:X(from),y:Y[t.key]-5,height:10,width:x2-X(from),fill:C[a]},g);
+      if(b==="end"&&n)if(a==="SEND")el("text",{x:W-10,y:Y[t.key]-13,"text-anchor":"end","font-size":14,"font-weight":600,fill:C[a]},g,"SEND-blocked for ever")}from=i+1}}
+  const arc=(p,q,i,j,c,dash)=>{if(!(p in Y)||!(q in Y)||p===q)return;const dy=Math.sign(Y[q]-Y[p]),a=Y[p]+dy*9,b=Y[q]-dy*10,m=(a+b)/2,k=i===j?14:0;
+    el("path",{d:`M${X(i)} ${a} C${X(i)+k} ${m} ${X(j)+k} ${m} ${X(j)} ${b}`,fill:"none",stroke:c,"stroke-width":2,...(dash&&{"stroke-dasharray":"6 4"})},g);
+    el("path",{d:`M${X(j)-5} ${b-dy*7} L${X(j)} ${b} L${X(j)+6} ${b-dy*6}`,fill:"none",stroke:c,"stroke-width":2},g)};
+  for(const a of d.arcs)if(a.kind==="msg"){if(a.j!=null)arc(a.a,a.b,a.i,a.j,C.SEND);if(a.k!=null)arc(a.b,a.a,a.k,a.k,C.REPLY,1)}
+  d.steps.forEach((x,i)=>{el("circle",{cx:X(i),cy:Y[x.thread],r:7,fill:x.forced?"var(--alarm)":"var(--ink)",stroke:"#fff","stroke-width":2},g);
+    if(x.forced){el("line",{x1:X(i),x2:X(i),y1:24,y2:Y[x.thread]-9,stroke:"var(--alarm)","stroke-width":2},g);el("text",{x:X(i),y:18,"text-anchor":"middle","font-size":14,"font-weight":600,fill:"var(--alarm)"},g,"context switch")}});
+  if(matchMedia("(prefers-reduced-motion:reduce)").matches){cr.setAttribute("width",W);return}
+  const t0=performance.now();(function f(t){const p=Math.min((t-t0)/2600,1);cr.setAttribute("width",L+(W-L)*p);if(p<1)raf=requestAnimationFrame(f)})(t0);
+}
+b0.onclick=()=>show(0);b1.onclick=()=>show(1);show(1);
+</script></body></html>

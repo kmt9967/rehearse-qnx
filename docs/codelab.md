@@ -244,7 +244,7 @@ $ rehearse cc display.c -o display
 $ rehearse replay deadlock.json
 NO FAILURE  this schedule now finishes normally
 $ rehearse explore map navigation display --jitter --exhaustive
-NO FAILURE  3755 schedules, 84137 kernel and libc steps
+NO FAILURE  3756 schedules, 76992 kernel and libc steps
   Coverage: every schedule of the model was tried.
 ```
 

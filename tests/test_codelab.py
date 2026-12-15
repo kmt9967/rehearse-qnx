@@ -37,4 +37,4 @@ def test_every_command_on_the_page(tmp_path, monkeypatch, capsys):
                 assert any(x.startswith(want) for x in lines), f"{cmd}: no line {want!r} in\n{got}"
             assert code == (1 if "DEADLOCK" in shown else 0), cmd
             commands += 1
-    assert commands == 12
+    assert commands == 13

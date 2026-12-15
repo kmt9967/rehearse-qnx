@@ -201,3 +201,95 @@ def test_race_start_is_off_by_default_and_changes_the_order(cc):
     assert late.exit_codes["display"] == 1  # nobody to talk to yet
     racing = Scenario(progs, race_start=True)
     assert {run(racing, Random(i), 2).exit_codes["display"] for i in range(40)} == {0, 1}
+
+
+def test_message_in_parts(program):
+    """A message sent in three parts arrives in two, is read again at an offset and answered in parts."""
+    assert once(program("""
+#include <string.h>
+static int chid;
+static void *srv(void *a) {
+  char x[3] = { 0 }, y[8] = { 0 }, z[8] = { 0 }; iov_t v[2]; struct _msg_info mi;
+  SETIOV(&v[0], x, 2); SETIOV(&v[1], y, 3);
+  rcvid_t r = MsgReceivev(chid, v, 2, &mi);
+  ssize_t n = MsgRead(r, z, 4, 3);
+  printf("%s|%s|%s %d of %d\\n", x, y, z, (int)n, (int)mi.srcmsglen);
+  MsgWrite(r, "PQ", 2, 4);
+  SETIOV(&v[0], "ab", 2); SETIOV(&v[1], "cd", 2);
+  MsgReplyv(r, 77, v, 2); return 0; }
+int main(void) {
+  chid = ChannelCreate(0); pthread_t t = go(srv, 0);
+  int c = ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
+  char p[4] = { 0 }, q[4] = { 0 }; iov_t s[3], r[2];
+  SETIOV(&s[0], "123", 3); SETIOV(&s[1], "45", 2); SETIOV(&s[2], "678", 3);
+  SETIOV(&r[0], p, 3); SETIOV(&r[1], q, 3);
+  long n = MsgSendv(c, s, 3, r, 2);
+  printf("%ld %s|%s\\n", n, p, q); pthread_join(t, 0); return 0; }""")) == (
+        "12|345|4567 4 of 8\n77 abc|dPQ\n")
+
+
+def test_priority_ceiling(program):
+    """With PTHREAD_PRIO_PROTECT the owner runs at the ceiling, without it nothing changes."""
+    body = """
+static pthread_mutex_t m; static volatile int step;
+static void *hi(void *a) { ms(1); step++; return 0; }
+int main(void) { pthread_mutexattr_t a; pthread_mutexattr_init(&a);
+  %s
+  pthread_mutex_init(&m, &a); pthread_attr_t at; pthread_attr_init(&at);
+  struct sched_param sp = { 0 }; sp.sched_priority = 30;
+  pthread_attr_setinheritsched(&at, PTHREAD_EXPLICIT_SCHED); pthread_attr_setschedpolicy(&at, SCHED_RR);
+  pthread_attr_setschedparam(&at, &sp);
+  pthread_t t; pthread_create(&t, &at, hi, 0);
+  pthread_mutex_lock(&m); for (int i = 0; i < 3000; i++) sched_yield();
+  int seen = step; pthread_mutex_unlock(&m); ms(5);
+  printf("%%d %%d\\n", seen, step); return 0; }"""
+    protect = ("pthread_mutexattr_setprotocol(&a, PTHREAD_PRIO_PROTECT);"
+               "pthread_mutexattr_setprioceiling(&a, 40);")
+    assert once(program(body % "")) == "1 1\n"
+    assert once(program(body % protect)) == "0 1\n"
+
+
+def test_readers_really_leave(program):
+    """A lock that was read is free for a writer, and a second unlock is an error."""
+    assert once(program("""
+static pthread_rwlock_t l = PTHREAD_RWLOCK_INITIALIZER;
+static void *rd(void *a) { pthread_rwlock_rdlock(&l); pthread_rwlock_unlock(&l); return 0; }
+int main(void) { pthread_join(go(rd, 0), 0); pthread_rwlock_rdlock(&l); pthread_rwlock_unlock(&l);
+  int a = pthread_rwlock_trywrlock(&l); pthread_rwlock_unlock(&l);
+  printf("%d %d\\n", a, pthread_rwlock_unlock(&l) == EPERM); return 0; }""")) == "0 1\n"
+
+
+def test_server_with_two_threads_still_answers(program):
+    """One server thread is stuck with a client, the other serves the next client."""
+    sc = program("""
+static int chid;
+static void *srv(void *a) { int m; for (;;) { rcvid_t r = MsgReceive(chid, &m, sizeof m, 0);
+  if (m == 1) ms(5); MsgReply(r, m * 10, 0, 0); if (m == 9) return 0; } }
+static void *cl(void *a) { int m = (int)(long)a, c = ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
+  long r = MsgSend(c, &m, sizeof m, 0, 0); printf("%ld\\n", r); return 0; }
+int main(void) { chid = ChannelCreate(0); go(srv, 0); go(srv, 0); ms(1);
+  pthread_t a = go(cl, 1); ms(1); pthread_t b = go(cl, 2); pthread_join(a, 0); pthread_join(b, 0);
+  exit(0); }""")
+    assert once(sc) == "20\n10\n"
+    assert all(k == "ok" for k, _ in every_way(sc))
+
+
+def test_thread_names_stay_apart(program):
+    """Two threads that run the same function can be told apart in a report."""
+    o = run(program("""
+static void *w(void *a) { ms(1); return 0; }
+int main(void) { pthread_t a = go(w, 0), b = go(w, 0); pthread_join(a, 0); pthread_join(b, 0); return 0; }
+"""), Fixed({}), 1, trace=True)
+    names = {t["name"] for t in o.threads}
+    assert len(names) == 3, names
+
+
+def test_connection_ids(program):
+    """Ordinary connection ids start after stdin/out/err, are reused and carry flags."""
+    assert once(program("""
+int main(void) { int ch = ChannelCreate(0);
+  int a = ConnectAttach(0, 0, ch, 0, 0), b = ConnectAttach(0, 0, ch, _NTO_SIDE_CHANNEL, 0);
+  printf("%d %d\\n", a > 2, (b & _NTO_SIDE_CHANNEL) != 0);
+  ConnectDetach(a); int c = ConnectAttach(0, 0, ch, 0, 0);
+  printf("%d %d\\n", c == a, ConnectDetach(1234) == -1 && errno == EINVAL); return 0; }""")) == (
+        "1 1\n1 1\n")
