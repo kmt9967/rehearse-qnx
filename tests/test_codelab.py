@@ -4,9 +4,9 @@ import re
 import shlex
 import shutil
 
-from conftest import ROOT
-
 from rehearse.cli import main
+
+from conftest import ROOT
 
 
 def loose(line: str) -> str:

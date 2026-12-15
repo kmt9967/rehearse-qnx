@@ -17,7 +17,8 @@ def test_not_there(tmp_path):
 
 @pytest.mark.parametrize("data,why", [
     (b"", "not an ELF"), (b"MZ" + bytes(100), "not an ELF"), (b"\x7fELF", "malformed"),
-    (b"\x7fELF\x01\x01\x01" + bytes(60), "malformed"), (b"#!/bin/sh\necho hi\n", "not an ELF")])
+    (b"\x7fELF\x01\x01\x01" + bytes(20), "malformed"),
+    (b"\x7fELF\x01\x01\x01" + bytes(60), "EM_NONE is not supported"), (b"#!/bin/sh\necho hi\n", "not an ELF")])
 def test_wrong_kind_of_file(tmp_path, data, why):
     p = tmp_path / "f"
     p.write_bytes(data)
