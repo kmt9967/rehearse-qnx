@@ -421,8 +421,9 @@ def cmd_check(a, tm: Term) -> int:
              f"{'executable' if img.interp else 'shared library'}, "
              f"{'position-independent' if img.pie else 'fixed address'}")
         fns = {n: t for n, t in img.imports.items() if t != "OBJECT"}
-        libs = [load_image(str(p)) for p in (Path(path).with_name(n) for n in img.needed)
-                if p.is_file()]
+        here = Path(path).resolve().parent
+        libs = [load_image(str(d / n)) for n in img.needed
+                for d in (here, here.parent / "lib") if (d / n).is_file()]
         known = {e for i in libs for e in i.exports}
         weak = {"_ITM_deregisterTMCloneTable", "_ITM_registerTMCloneTable", "__gmon_start__"}
         miss = sorted(n for n in fns

@@ -209,7 +209,9 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
         # A thread that is not about to make a visible call (it has just started,
         # was just woken, or is computing) commutes with everything else, so no
         # schedule is lost by letting it run up to its next visible call at once.
-        local = [t for t in cand if t.ctx.pending is None]
+        # The exception is a thread back from a condition variable: it competes with
+        # others for the mutex, and may find that its wakeup was "stolen".
+        local = [t for t in cand if t.ctx.pending is None and not t.relock]
         if local and slices < 20:
             t = last if last in local else local[0]
             choice, options = 0, [t]
@@ -269,7 +271,8 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
         stuck=[_row(m, k, t, after.get(t)) for t in stuck], trace=steps, events=k.events,
         output={g.proc.name: bytes(g.stdout) for g in m.guests},
         exit_codes={p.name: p.exit_code for p in k.processes.values()},
-        threads=[dict(name=t.label, pid=p.pid, tid=t.tid, prio=t.base_prio, state=t.state)
+        threads=[dict(name=t.label, pid=p.pid, tid=t.tid, prio=t.base_prio, state=t.state,
+                      on=k.describe_wait(t))
                  for p in k.processes.values() for t in p.threads])
     m.close()
     return out

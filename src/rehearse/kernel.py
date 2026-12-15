@@ -202,6 +202,7 @@ class Thread:
         self.ctx: Any = None  # owned by the machine
         self.reaped = False
         self.yielded = False
+        self.relock = False  # woken from a condition variable, needs its mutex
 
     @property
     def label(self) -> str:
@@ -418,6 +419,7 @@ class Kernel:
         self._cancel_timeout(t)
         t._timeout_plan = None
         was = t.state
+        t.relock = was == CONDVAR
         t.state, t.wait, t.wake_value = READY, None, value
         t.ready_seq = self.seq()
         src = vt if vt is not None else (self.current.vt if self.current else self.now)

@@ -531,7 +531,8 @@ class Machine:
                 f"{path} is not a QNX program: no QNX note and its interpreter is "
                 f"{img.interp or 'missing'}. Build it with qcc, or with 'rehearse cc'.")
         images, seen = [img], {img.path}
-        dirs = [os.path.dirname(img.path), *self.libpath]
+        here = os.path.dirname(img.path)
+        dirs = [here, *self.libpath, os.path.join(os.path.dirname(here), "lib")]
         queue = list(img.needed)
         while queue:
             lib = queue.pop(0)
@@ -569,7 +570,7 @@ class Machine:
         c.computing = False
         try:
             if c.waiting:
-                c.waiting = False
+                c.waiting = t.relock = False
                 value, t.wake_value = t.wake_value, None
                 if not self._resume(g, t, value):
                     return
