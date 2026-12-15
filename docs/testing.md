@@ -1,11 +1,10 @@
 # Evidence: what was tested, how, and what it does not show
 
-All numbers were measured on 15 December 2026 on one Windows 11 computer with Python 3.12. The
-same tests run on Linux, macOS and Windows in
-[GitHub Actions](https://github.com/kmt9967/rehearse-qnx/actions).
+All numbers were measured on 15 December 2026 on one Windows 11 computer with Python 3.12.
 
 **What is missing:** no comparison with a QNX 8.0 target or virtual machine. We had no QNX SDP
-licence at the time. Everything below tests Rehearse against the documentation, against genuine
+licence at the time. Linux and macOS as host systems are untested as well. A workflow that runs the
+tests on all three is in [`examples/ci`](../examples/ci/rehearse-tests.yml). Everything below tests Rehearse against the documentation, against genuine
 QNX binaries, and against a second implementation.
 
 ## 1. Genuine QNX binaries

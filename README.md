@@ -2,9 +2,6 @@
 
 **Run your compiled QNX 8.0 program through the thread schedules your target might pick, on your own computer, and replay the one that deadlocks.**
 
-[![tests](https://github.com/kmt9967/rehearse-qnx/actions/workflows/ci.yml/badge.svg)](https://github.com/kmt9967/rehearse-qnx/actions/workflows/ci.yml)
-[![licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
-
 [Live report](https://kmt9967.github.io/rehearse-qnx/reports/two-processes.html) ·
 [Codelab](https://kmt9967.github.io/rehearse-qnx/codelab.html) ·
 [How the model works](docs/kernel-model.md) ·
@@ -42,8 +39,9 @@ DEADLOCK  map and navigation wait for each other
 
 ## Try it in two minutes
 
-You need Python 3.10 or later on Windows, Linux or macOS. You do not need a QNX licence, a
-target, or a virtual machine for this.
+You need Python 3.10 or later. You do not need a QNX licence, a target, or a virtual machine for
+this. Rehearse was developed and tested on Windows 11. It is plain Python, and its dependencies
+have packages for Linux and macOS, but we have not tested it there.
 
 ```console
 pip install "rehearse-qnx[cc] @ git+https://github.com/kmt9967/rehearse-qnx"
@@ -60,7 +58,7 @@ rehearse demo
 | **QNX version** | QNX SDP 8.0 |
 | **Target architecture** | x86_64 and AArch64, dynamically linked ELF, as `qcc` produces them |
 | **Toolchain** | `qcc` from QNX SDP 8.0 (`-Vgcc_ntox86_64` or `-Vgcc_ntoaarch64le`) |
-| **Runs on** | your development computer; nothing is installed on the target |
+| **Runs on** | your development computer (tested on Windows 11); nothing is installed on the target |
 
 With the SDP installed, build as usual, keep the symbols (`-g`), and explore:
 
@@ -85,7 +83,8 @@ interpreter. That is meant for trying things out and for CI machines without a l
 | `rehearse cc`, `rehearse demo` | compile for rehearsal, see it work |
 
 Exit status: 0 nothing found, 1 failure found, 2 usage error or unsupported call, 3 inconclusive.
-On GitHub Actions the blocked lines are marked in the pull request.
+On GitHub Actions it also prints annotations that mark the blocked lines. A complete workflow is in
+[examples/ci](examples/ci/rehearse-tests.yml).
 
 ## What it finds
 

@@ -18,7 +18,7 @@ design.
 **You need**
 
 - to read C, and to have heard of `MsgSend()`, `MsgReceive()` and `MsgReply()`
-- Python 3.10 or later on Windows, Linux or macOS
+- Python 3.10 or later (we tested on Windows 11; Linux and macOS should work, but are untested)
 - for step 8 only: QNX SDP 8.0 and a target or virtual machine
 
 ## 1. Set up
@@ -262,7 +262,7 @@ every schedule passes, full stop. No order of these kernel calls leads to a dead
 ## 7. Keep it fixed
 
 `rehearse explore` ends with status 1 when it finds something, so a CI job needs no extra logic. On
-GitHub Actions the blocked lines are also marked in the pull request:
+GitHub Actions it also prints annotations that mark the blocked lines:
 
 ```yaml
 - run: pip install "rehearse-qnx[cc] @ git+https://github.com/kmt9967/rehearse-qnx"

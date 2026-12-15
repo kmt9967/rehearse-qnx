@@ -4,7 +4,8 @@
 
 First release, written for the QNX Global Hackathon 2026.
 
-- Runs QNX 8.0 ELF programs for x86_64 and AArch64 on Windows, Linux and macOS.
+- Runs QNX 8.0 ELF programs for x86_64 and AArch64 on the development computer (tested on
+  Windows 11).
 - Model of QNX message passing, pulses, names, registered events, timers, timeouts, priority
   inheritance and the POSIX synchronisation objects: 425 library functions.
 - Schedule search: ordinary, systematic with growing preemption bounds, complete for small

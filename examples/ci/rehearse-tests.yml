@@ -1,3 +1,4 @@
+# Copy to .github/workflows/ to run the tests on three operating systems.
 name: tests
 on:
   push:
