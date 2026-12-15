@@ -293,3 +293,33 @@ int main(void) { int ch = ChannelCreate(0);
   ConnectDetach(a); int c = ConnectAttach(0, 0, ch, 0, 0);
   printf("%d %d\\n", c == a, ConnectDetach(1234) == -1 && errno == EINVAL); return 0; }""")) == (
         "1 1\n1 1\n")
+
+
+def test_detaching_wakes_a_blocked_sibling(program):
+    """Another thread is REPLY-blocked on the connection when it is detached."""
+    assert once(program("""
+static int chid, c;
+static void *srv(void *a) { int m; MsgReceive(chid, &m, sizeof m, 0); pause(); return 0; }
+static void *cl(void *a) { int m = 1; long r = MsgSend(c, &m, sizeof m, 0, 0);
+  printf("%ld %d\\n", r, errno == EBADF); return 0; }
+int main(void) { chid = ChannelCreate(0); c = ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
+  go(srv, 0); pthread_t t = go(cl, 0); ms(2); ConnectDetach(c); pthread_join(t, 0); exit(0); }""")) == "-1 1\n"
+
+
+def test_disconnect_pulse_comes_with_the_last_connection(cc):
+    """Two connections of one client: only closing the second one tells the server."""
+    server = cc(HEAD + """
+#include <sys/dispatch.h>
+int main(void) { name_attach_t *n = name_attach(NULL, "srv", 0); struct _pulse p; int left = 3;
+  while (left) { rcvid_t r = MsgReceive(n->chid, &p, sizeof p, 0);
+    if (r == 0) { printf("pulse %d\\n", p.code == _PULSE_CODE_DISCONNECT); left = 0; }
+    else if (p.type == _IO_CONNECT) MsgReply(r, EOK, 0, 0);
+    else { printf("message\\n"); MsgReply(r, EOK, 0, 0); } }
+  return 0; }""")
+    client = cc(HEAD + """
+#include <sys/dispatch.h>
+int main(void) { int a = name_open("srv", 0), b = name_open("srv", 0); struct _pulse m = { 0 };
+  m.type = 0x200; MsgSend(a, &m, sizeof m, 0, 0); name_close(a);
+  MsgSend(b, &m, sizeof m, 0, 0); name_close(b); return 0; }""")
+    o = run(Scenario([Program(server, name="server"), Program(client, name="client")]), Fixed({}), 1)
+    assert o.output["server"].decode() == "message\nmessage\npulse 1\n", (o.kind, o.output)

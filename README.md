@@ -143,8 +143,8 @@ is presented as behaviour observed on QNX**. What was done instead, in
 - **Documented behaviour is executable.** [`conformance.c`](conformance/conformance.c) checks 65
   statements from the QNX documentation. It uses only QNX APIs, so you can also build it with
   `qcc` and run it on a target. If it fails there, that is a bug in Rehearse: please report it.
-- **The tests notice breakage.** Mutation testing changes the model on purpose and counts how
-  many changes the tests catch.
+- **We measured the tests, too.** Of 100 mistakes planted in the model on purpose, the tests caught
+  60. `docs/testing.md` names the parts that this leaves weak.
 
 ## Limits
 

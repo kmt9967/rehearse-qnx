@@ -77,7 +77,18 @@ repaired versions produces a finding. Each failing schedule is replayed and give
 the kernel model, the library layer or the explorer (a comparison turned round, a statement left
 out) and runs the tests.
 
-<!-- MUTATION -->
+**60 of 100 mistakes were caught**: 54 by a failing test, 6 because the run no longer ended. The
+campaign ran on a frozen copy of the sources (`--count 100 --seed 2`).
+
+We read the 40 survivors. Some change nothing that can be observed, such as `<` instead of `<=` in a
+run limit. Others are real gaps. Two of them, what `ConnectDetach()` does to other threads and
+when `_PULSE_CODE_DISCONNECT` is sent, got their own tests afterwards. The model turned out to be
+right in both. Still open: the tests do not notice when some less common calls, such as
+`MsgSendsv()` or `pthread_barrier_destroy()`, stop being scheduling points. These parts deserve less
+trust than the rest. The score was not measured again.
+
+An earlier campaign is not counted. It ran while the sources were being edited, so its result meant
+nothing.
 
 The differential campaign of section 2 is not part of this measurement.
 
