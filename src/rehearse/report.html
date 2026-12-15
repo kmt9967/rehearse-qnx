@@ -122,7 +122,7 @@ app.append(
   $("div", {class: "verdict" + (D.failed ? "" : " ok")}, D.rule ? D.rule.title : "No failure"),
   $("h1", {}, D.headline),
   $("ul", {class: "facts"},
-    D.failed && $("li", {}, D.switches ? [$("b", {}, plural(D.switches, "context switch").replace("switchs", "switches")), " away from the ordinary schedule"] : [$("b", {}, "Every time"), ", even in the ordinary schedule"]),
+    D.failed && $("li", {}, D.switches ? [$("b", {}, plural(D.switches, "step")), " away from the ordinary schedule"] : [$("b", {}, "Every time"), ", even in the ordinary schedule"]),
     $("li", {}, "modelled on ", $("b", {}, plural(D.cpus, "CPU"))),
     S && D.failed && $("li", {}, "found in run ", $("b", {}, S.foundAt), ", after ", $("b", {}, S.seconds + " s")),
     S && !D.failed && $("li", {}, $("b", {}, S.runs), " schedules in ", $("b", {}, S.seconds + " s")),
@@ -213,6 +213,11 @@ D.steps.forEach((s, i) => {
     $("line", {x1: X(i), x2: X(i), y1: 23, y2: Y(s.thread) - 9, stroke: "var(--alarm)", "stroke-width": 1.5}));
   svg.append(g);
 });
+for (const e of D.early) {
+  const x = X(e.i) - COL / 2;
+  svg.append($("line", {x1: x, x2: x, y1: 23, y2: H - 8, stroke: "var(--alarm)", "stroke-width": 1.5, "stroke-dasharray": "5 4"}),
+    $("text", {x, y: 18, "text-anchor": "middle", fill: "var(--alarm)", "font-size": 12, "font-weight": 700}, "timer"));
+}
 const names = $("div", {class: "names", style: `padding-top:${TOP}px`}, lanes.map(t =>
   $("div", {style: `height:${ROW}px`}, short(t.name), $("small", {}, `priority ${t.prio}`))));
 const scroll = $("div", {class: "scroll", tabindex: 0, "aria-label": "Schedule; use the arrow keys to step"}, svg);
@@ -237,6 +242,7 @@ function go(i) {
   detail.replaceChildren(...[
     $("h2", {class: "m"}, `${short(s.name)}: ${s.call}${s.call === "continues" ? "" : "()"}`),
     $("p", {class: "hint"}, [place(s), us(s.t), `priority ${s.prio}`].filter(Boolean).join(", ")),
+    D.early.some(e => e.i === cur) && $("p", {class: "flag"}, `A sleep or timeout ended here, while ${short(D.early.find(e => e.i === cur).over)} was still busy.`),
     s.forced && $("p", {class: "flag"}, `The scheduler switched here. Ordinarily ${short(s.instead)} would have gone first.`),
     s.effects.length ? $("ul", {}, s.effects.map(e => $("li", {}, e.who !== s.name && e.who !== "kernel" ? $("b", {class: "m"}, short(e.who) + " ") : "", e.text)))
       : $("p", {class: "hint"}, "No effect on other threads yet.")].filter(Boolean));
@@ -270,7 +276,7 @@ app.append($("div", {class: "two"},
   $("section", {}, $("h2", {}, "How it was found"),
     S && $("dl", {}, $("dt", {}, "Schedules tried"), $("dd", {}, S.runs + (S.complete ? " (all there are)" : "")),
       D.failed ? [$("dt", {}, "Found by"), $("dd", {}, `${S.foundBy}, run ${S.foundAt}`),
-        $("dt", {}, "Shrunk"), $("dd", {}, `from ${S.before} to ${D.switches} forced switches in ${S.shrink} runs`)] : null,
+        $("dt", {}, "Shrunk"), $("dd", {}, `from ${S.before} to ${D.switches} deviations in ${S.shrink} runs`)] : null,
       bounds ? [$("dt", {}, "Fully covered"), $("dd", {}, bounds)] : null,
       S.limits ? [$("dt", {}, "Cut short"), $("dd", {}, `${S.limits} runs reached the step limit`)] : null),
     D.replay && [$("p", {}, "Repeat this exact schedule:"), $("pre", {}, "rehearse replay " + D.replay)],

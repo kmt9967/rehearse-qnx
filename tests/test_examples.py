@@ -1,9 +1,10 @@
 """Every example: the bug is found, named correctly and replayable; the fix holds."""
 import pytest
-from conftest import EXAMPLES
 
 from rehearse.explore import Fixed, explore, replay, run
 from rehearse.rules import classify
+
+from conftest import EXAMPLES
 
 ARCHS = ["x86_64", "aarch64"]
 EXPECT = {  # rule, threads that must be named, does the ordinary schedule pass?

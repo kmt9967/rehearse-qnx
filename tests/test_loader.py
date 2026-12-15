@@ -3,10 +3,11 @@ import random
 import sys
 
 import pytest
-from conftest import ROOT
 
 from rehearse.elf import LoadError, load_image
 from rehearse.explore import Fixed, Program, Scenario, run
+
+from conftest import ROOT
 
 
 def test_not_there(tmp_path):

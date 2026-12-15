@@ -57,9 +57,8 @@ def sites(tree: ast.AST):
             if name not in SKIP_CALLS:
                 out.append((line, f"drop {name}()",
                             lambda n: setattr(n, "value", ast.Constant(None))))
-        else:
-            continue
-        out[-1] = (*out[-1], node)
+        if out and len(out[-1]) == 3:
+            out[-1] = (*out[-1], node)
     return out
 
 

@@ -14,7 +14,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
 
-
 # --- QNX errno values (target values, not the host's) -----------------------
 EOK, EPERM, ENOENT, ESRCH, EINTR = 0, 1, 2, 3, 4
 EBADF, EAGAIN, ENOMEM, EFAULT, EBUSY, EEXIST = 9, 11, 12, 14, 16, 17

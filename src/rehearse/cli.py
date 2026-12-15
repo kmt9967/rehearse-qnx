@@ -227,10 +227,12 @@ def show_failure(tm: Term, out: Outcome) -> None:
     else:
         tm.p(f"  Schedule: {n} deviation{'s' * (n > 1)} from the ordinary one, on "
              f"{_cpu(out.ncpu)}:")
-        for s in out.trace:
-            if s.choice:
-                tm.p(f"    step {s.n}: {tm.bold(s.thread)} gets to {s.call}() "
-                     f"{tm.cyan(place(s.where))} before {s.options[0]} goes on")
+        rows = [(n, f"{tm.bold('a timer expires')} before {who} goes on")
+                for n, who in out.early]
+        rows += [(s.n, f"{tm.bold(s.thread)} gets to {s.call}() {tm.cyan(place(s.where))} "
+                 f"before {s.options[0]} goes on") for s in out.trace if s.choice]
+        for n, text in sorted(rows):
+            tm.p(f"    step {n}: {text}")
     tm.p()
     tm.p(f"  {tm.bold('Why')}")
     tm.para(rule.meaning, "    ")
@@ -273,6 +275,10 @@ def show_report(tm: Term, rep: Report) -> None:
         if rep.limits:
             tm.p(tm.yellow(f"  {rep.limits} runs hit the step or time limit and say nothing "
                            "about what comes after it."))
+        if rep.timed and not rep.scenario.jitter:
+            tm.p("  Some threads only run in this order because of a sleep or a timeout. Add")
+            tm.p(f"  {tm.bold('--jitter')} to find out what happens when the others are slower "
+                 "than that.")
         base = rep.baseline
         if base and base.kind == "idle":
             tm.p("  At the end every remaining process waits for messages, as servers do.")
@@ -286,7 +292,7 @@ def to_json(sc: Scenario, rep: Report) -> dict:
                result="unsupported" if rep.unsupported else "failure" if f else "no-failure",
                runs=rep.runs, steps=rep.steps, seconds=round(rep.seconds, 3),
                complete=rep.complete, preemption_bound=rep.exhausted_bound,
-               runs_at_limit=rep.limits, unsupported=rep.unsupported,
+               depends_on_time=rep.timed, runs_at_limit=rep.limits, unsupported=rep.unsupported,
                notes=[w["text"] for w in rep.warnings.values()])
     if f:
         rule = classify(f)

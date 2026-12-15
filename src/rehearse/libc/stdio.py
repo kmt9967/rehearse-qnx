@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from .. import kernel as K
 from ..abi import VaList
 from ..machine import MASK, api
-from .std import ERRORS, parse_float, _parse_int, _span
+from .std import ERRORS, _parse_int, _span, parse_float
 
 EOF = -1
 O_WRONLY, O_RDWR, O_APPEND, O_CREAT, O_EXCL, O_TRUNC = 1, 2, 0o10, 0o400, 0o2000, 0o1000

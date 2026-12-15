@@ -77,6 +77,8 @@ class Outcome:
     output: dict[str, bytes] = field(default_factory=dict)
     exit_codes: dict[str, Optional[int]] = field(default_factory=dict)
     threads: list[dict] = field(default_factory=list)
+    timed: bool = False  # a sleep, timeout or timer decided when something ran
+    early: list[tuple[int, str]] = field(default_factory=list)  # (step, thread overtaken)
 
     @property
     def errors(self) -> list[dict]:
@@ -178,6 +180,7 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
     last: Optional[K.Thread] = None  # ran most recently
     front: Optional[K.Thread] = None  # made the most recent visible call
     slices = 0
+    timed, early = False, []
     kind, detail = "", ""
     stuck: list[K.Thread] = []
     limit_ns = sc.max_time_ms * MS
@@ -199,7 +202,7 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
             if d is None:
                 kind, stuck = _quiescent(k)
                 break
-            k.now = max(k.now, d)
+            k.now, timed = max(k.now, d), True
             continue
         if m.steps >= sc.max_steps or k.now > limit_ns:
             kind = "limit"
@@ -238,6 +241,7 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
             front = t if t is not TICK else front
         if t is TICK:
             k.now = max(k.now, k.next_deadline())
+            early.append((len(steps), options[0].label))
             continue
         ev0, t0 = len(k.events), max(t.vt, k.now) if ncpu == 1 else t.vt
         if trace:
@@ -267,7 +271,7 @@ def run(sc: Scenario, strategy, ncpu: int, trace: bool = False,
     after = dict(zip(cyc, cyc[1:] + cyc[:1]))
     out = Outcome(
         kind=kind, ncpu=ncpu, schedule=schedule, decisions=decisions, steps=m.steps, now=k.now,
-        findings=k.findings, detail=detail, cycle=[t.label for t in cyc],
+        findings=k.findings, detail=detail, timed=timed, early=early, cycle=[t.label for t in cyc],
         stuck=[_row(m, k, t, after.get(t)) for t in stuck], trace=steps, events=k.events,
         output={g.proc.name: bytes(g.stdout) for g in m.guests},
         exit_codes={p.name: p.exit_code for p in k.processes.values()},
@@ -329,6 +333,7 @@ class Report:
     failing_runs: int = 0
     shrink_runs: int = 0
     exhausted_bound: dict[int, int] = field(default_factory=dict)  # ncpu -> preemption bound
+    timed: bool = False  # time decided the order of something in at least one run
     complete: bool = False  # every schedule of the model was tried
     unsupported: str = ""
     limits: int = 0
@@ -392,6 +397,7 @@ def explore(sc: Scenario, runs: int = 500, seconds: float = 60.0, seed: int = 1,
         rep.steps += out.steps
         seen.add((out.ncpu, tuple(sorted(out.schedule.items()))))
         rep.baseline = rep.baseline or out
+        rep.timed |= out.timed
         for f in out.findings:
             if f["severity"] != "error":
                 rep.warnings.setdefault(f["key"], f)

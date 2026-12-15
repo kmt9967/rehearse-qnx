@@ -1,9 +1,10 @@
 """The kernel model against an independent one, on random programs."""
 import random
 
+import pytest
+
 import differential
 import oracle
-import pytest
 
 FIXED = [  # idioms with a known answer, as a check on the oracle itself
     (("L0L1U1U0", "L1L0U0U1"), {frozenset(), frozenset({(0, "L1"), (1, "L0")})}),

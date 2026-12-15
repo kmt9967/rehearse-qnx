@@ -1,9 +1,19 @@
 """Properties of the search itself."""
 import pytest
-from conftest import ROOT
 
-from rehearse.explore import (Fixed, Pct, Program, Random, Scenario, explore, minimise, run,
-                              systematic)
+from rehearse.explore import (
+    Fixed,
+    Pct,
+    Program,
+    Random,
+    Scenario,
+    explore,
+    minimise,
+    run,
+    systematic,
+)
+
+from conftest import ROOT
 
 COUNTER = """
 #include <pthread.h>

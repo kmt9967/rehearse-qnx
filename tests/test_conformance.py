@@ -1,7 +1,8 @@
 import pytest
-from conftest import ROOT
 
 from rehearse.explore import Fixed, Program, Scenario, run
+
+from conftest import ROOT
 
 
 @pytest.mark.parametrize("ncpu", [1, 2, 4])

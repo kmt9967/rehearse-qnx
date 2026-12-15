@@ -3,9 +3,10 @@ import json
 import re
 
 import pytest
-from conftest import ROOT
 
 from rehearse.cli import main
+
+from conftest import ROOT
 
 MOTOR = ROOT / "examples" / "01_callback_deadlock" / "motor.c"
 

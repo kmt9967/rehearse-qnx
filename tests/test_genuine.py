@@ -5,9 +5,10 @@ Fetch them with ``python scripts/fetch_qnx_packages.py``; skipped otherwise.
 import random
 
 import pytest
-from conftest import ROOT
 
 from rehearse.explore import Fixed, Pct, Program, Random, Scenario, run
+
+from conftest import ROOT
 
 PKG = ROOT / "tests" / "qnx-packages"
 pytestmark = pytest.mark.skipif(not PKG.is_dir(), reason="QNX packages not downloaded")

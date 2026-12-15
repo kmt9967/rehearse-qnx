@@ -13,9 +13,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "src")]
 
-import oracle  # noqa: E402
-
 from rehearse.explore import Program, Scenario, systematic  # noqa: E402
+
+import oracle  # noqa: E402
 
 STATE = {"MUTEX": "L", "CONDVAR": "W", "SEM": "D", "SEND": "S", "RECEIVE": "R", "REPLY": "REPLY"}
 

@@ -162,8 +162,18 @@ def pthread_equal(c, a, b):
 
 @api("pthread_exit", "p", "v", True)
 def pthread_exit(c, value):
+    for _ in range(4):  # PTHREAD_DESTRUCTOR_ITERATIONS
+        for key, fn in has_destructors(c.t):
+            arg, c.t.ctx.tls[key] = c.t.ctx.tls[key], 0
+            yield Call(fn, [arg])
     c.k.thread_exit(c.t, value)
     return 0
+
+
+def has_destructors(t: K.Thread) -> list[tuple[int, int]]:
+    """(key, destructor) for every thread-specific value that needs cleaning up."""
+    dtors = t.proc.ctx.libc.get("dtors", {})
+    return [(k, dtors[k]) for k, v in t.ctx.tls.items() if v and dtors.get(k)]
 
 
 @api("sched_yield SchedYield", "", visible=True)
@@ -471,11 +481,13 @@ def pthread_once(c, once, fn):
 def key_create(c, out, dtor):
     n = c.g.libc["nkeys"] = c.g.libc.get("nkeys", -1) + 1
     c.g.w32(out, n)
+    c.g.libc.setdefault("dtors", {})[n] = dtor
     return 0
 
 
 @api("pthread_key_delete", "i")
 def key_delete(c, key):
+    c.g.libc.get("dtors", {}).pop(key, None)  # destructors no longer run
     return 0
 
 

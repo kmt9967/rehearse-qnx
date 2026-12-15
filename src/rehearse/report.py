@@ -39,8 +39,9 @@ def _place(where: dict) -> dict:
                 symbol=where.get("symbol", ""), call=where.get("call", ""))
 
 
-def _steps(out: Outcome) -> tuple[list[dict], list[dict]]:
-    """Visible steps, and the messages that travel between lanes."""
+def _steps(out: Outcome) -> tuple[list[dict], list[dict], list[dict]]:
+    """Visible steps, the messages that travel between lanes, and early timers."""
+    early = [dict(n=n, over=who) for n, who in out.early]
     steps: list[dict] = []
     arcs: dict[int, dict] = {}
     for s in out.trace:
@@ -51,6 +52,9 @@ def _steps(out: Outcome) -> tuple[list[dict], list[dict]]:
                 steps[-1]["states"] = s.states
             continue
         i = len(steps)
+        for x in early:
+            if x["n"] <= s.n and "i" not in x:
+                x["i"] = i
         for e in events:
             seq = e.data.get("seq")
             if e.kind == "send":
@@ -68,11 +72,11 @@ def _steps(out: Outcome) -> tuple[list[dict], list[dict]]:
             states=s.states))
         if steps[-1]["call"] in ("", "run"):
             steps[-1]["call"] = "continues"
-    return steps, list(arcs.values())
+    return steps, list(arcs.values()), [x for x in early if "i" in x]
 
 
 def build(sc: Scenario, out: Outcome, rep: Optional[Report], replay: Optional[str]) -> dict:
-    steps, arcs = _steps(out)
+    steps, arcs, early = _steps(out)
     rule = classify(out) if out.failed else None
     key = {t["name"]: f"{t['pid']}.{t['tid']}" for t in out.threads}
     doc = dict(
@@ -82,7 +86,7 @@ def build(sc: Scenario, out: Outcome, rep: Optional[Report], replay: Optional[st
         rule=dict(id=rule.id, title=rule.title, meaning=rule.meaning, fix=rule.fix, doc=rule.doc)
         if rule else None,
         threads=[dict(key=f"{t['pid']}.{t['tid']}", **t) for t in out.threads],
-        steps=steps, arcs=arcs, switches=out.context_switches,
+        steps=steps, arcs=arcs, early=early, switches=out.context_switches,
         cycle=[key[n] for n in out.cycle],
         stuck=[dict(key=key[s["name"]], name=s["name"], state=s["state"], on=s["on"],
                     by=s["blocked_by"], byKey=key.get(s["blocked_by"], ""), prio=s["prio"],

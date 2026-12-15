@@ -12,8 +12,8 @@ import copy
 import ctypes
 import inspect
 import mmap
-import re
 import os
+import re
 import struct
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, Sequence
@@ -610,8 +610,18 @@ class Machine:
                 return  # time slice used up: let the scheduler look around
             name = g.traps[g.trap_hit]
             if name == "<thread-return>":
-                self._finish_thread(g, t, uc.reg_read(abi.RET))
-                return
+                from .libc.pthread import has_destructors, pthread_exit
+                value = uc.reg_read(abi.RET)
+                if not has_destructors(t):
+                    self._finish_thread(g, t, value)
+                    return
+                frame = Frame(REGISTRY["pthread_exit"], uc.reg_read(abi.SP), 0)
+                frame.gen = pthread_exit(
+                    CallInfo(self, k, t, g, frame, frame.api), value)
+                t.ctx.frames.append(frame)
+                if not self._drive(g, t, frame, None):
+                    return
+                continue
             if name == "<callback-return>":
                 if not self._resume(g, t, uc.reg_read(abi.RET)):
                     return
