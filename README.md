@@ -70,8 +70,8 @@ rehearse explore "map -v" navigation display    # several programs, started in o
 
 Without the SDP, `rehearse cc file.c -o prog` compiles C against clean-room headers with a
 bundled compiler (`ziglang` from PyPI) and produces an ELF with the QNX calling convention and
-interpreter. That is meant for trying things out and for CI machines without a licence. It uses
-`qcc` by itself when the SDP environment is set up.
+interpreter. That is meant for trying things out and for CI machines without a licence. When
+the SDP environment is set up it calls `qcc` instead; without a licence we could not test that path.
 
 | Command | What it does |
 |---|---|
