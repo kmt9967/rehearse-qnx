@@ -94,4 +94,5 @@ The differential campaign of section 2 is not part of this measurement.
 
 ## 7. Speed
 
-See [benchmark.md](benchmark.md).
+See [benchmark.md](benchmark.md). One result there speaks against us: on our small examples a random
+order finds the bug after about 2 runs, the systematic search after 4 to 28.

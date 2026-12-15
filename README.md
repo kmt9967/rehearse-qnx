@@ -2,6 +2,7 @@
 
 **Run your compiled QNX 8.0 program through the thread schedules your target might pick, on your own computer, and replay the one that deadlocks.**
 
+[Video, 2:46](https://www.youtube.com/watch?v=DrVWnpAlnPY) ·
 [Live report](https://kmt9967.github.io/rehearse-qnx/reports/two-processes.html) ·
 [Codelab](https://kmt9967.github.io/rehearse-qnx/codelab.html) ·
 [How the model works](docs/kernel-model.md) ·

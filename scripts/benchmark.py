@@ -75,6 +75,10 @@ def main() -> None:
                 cells.append(f"{statistics.median(hits):.0f} ({max(hits)})")
             print(f"| {name} | {'fails' if same else 'never fails'} | "
                   f"{explore(sc, runs=CAP).found_at} | {cells[0]} | {cells[1]} |")
+        print("\nOn these small programs a random order meets the bug sooner than the systematic "
+              "search. The systematic search is still the default, because it gives what a random "
+              "one cannot: a statement of what was covered, and a first failure that already has "
+              "few context switches.")
         print("\n## Speed and coverage of the repaired programs\n")
         print("| Example | Schedules | Kernel and libc steps | Schedules per second | Coverage |")
         print("|---|---:|---:|---:|---|")
